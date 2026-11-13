@@ -469,10 +469,31 @@ git worktree add -q "$T/wt" 2>/dev/null
 RC=$?; expect_rc "review in a linked worktree" 0
 expect_profile "main repo's git dir readable from a worktree" "\"$TOP_ABS/.git\"=\"read\""
 
+echo "installer"
+INSTALL_HOME="$T/install-home"; mkdir -p "$INSTALL_HOME"
+printf 'n\nn\n' | HOME="$INSTALL_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+RC=$?; expect_rc "declining both installs nothing" 0
+if [ ! -e "$INSTALL_HOME/.claude/skills/tandem-review" ] && [ ! -e "$INSTALL_HOME/.agents/skills/tandem-review" ]; then ok "nothing installed when declined"; else fail "nothing installed when declined"; fi
+printf '\n\n' | HOME="$INSTALL_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+RC=$?; expect_rc "default installation succeeds" 0
+if [ -L "$INSTALL_HOME/.claude/skills/tandem-review" ] && [ -L "$INSTALL_HOME/.agents/skills/tandem-review" ]; then ok "default installs Claude and Codex"; else fail "default installs Claude and Codex"; fi
+printf '\n\n' | HOME="$INSTALL_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+RC=$?; expect_rc "installer is idempotent" 0
+expect_in "installer reports existing link" "$T/install-out" 'Already installed:'
+COLLISION_HOME="$T/collision-home"; mkdir -p "$COLLISION_HOME/.claude/skills/tandem-review"
+printf '\n\n' | HOME="$COLLISION_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+RC=$?; expect_rc "installer refuses collision" 1
+expect_in "installer reports collision" "$T/install-out" 'Not replacing existing path:'
+BLOCKED_HOME="$T/blocked-home"; mkdir -p "$BLOCKED_HOME/.claude"; chmod 555 "$BLOCKED_HOME/.claude"
+printf '\n\n' | HOME="$BLOCKED_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+RC=$?; expect_rc "unwritable target directory -> failure" 1
+expect_not_in "failed mkdir never reported as installed" "$T/install-out" "Installed: $BLOCKED_HOME/.claude/skills/tandem-review"
+chmod 755 "$BLOCKED_HOME/.claude"
+
 echo "static checks"
-if bash -n "$REVIEW" && bash -n "$SELF"; then ok "bash -n"; else fail "bash -n"; fi
+if bash -n "$REVIEW" && bash -n "$SELF" && bash -n "$ROOT/scripts/install.sh"; then ok "bash -n"; else fail "bash -n"; fi
 if command -v shellcheck >/dev/null 2>&1; then
-    if shellcheck "$REVIEW" "$SELF"; then ok "shellcheck"; else fail "shellcheck"; fi
+    if shellcheck "$REVIEW" "$SELF" "$ROOT/scripts/install.sh"; then ok "shellcheck"; else fail "shellcheck"; fi
 else
     echo "  skip  shellcheck (not installed)"
 fi

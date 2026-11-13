@@ -70,6 +70,10 @@ mkdir -p ~/.claude/skills && ln -s ~/src/tandem-review ~/.claude/skills/tandem-r
 mkdir -p ~/.agents/skills && ln -s ~/src/tandem-review ~/.agents/skills/tandem-review
 ```
 
+Alternatively run `./scripts/install.sh` after cloning. It asks whether to
+install for Claude Code and for Codex (both default to yes) and never
+replaces an existing path.
+
 Start a new session afterwards. To uninstall, remove the two symlinks.
 
 ## Use
