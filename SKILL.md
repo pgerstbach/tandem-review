@@ -45,9 +45,15 @@ FOCUS="What the reviewer should look at" \
 min) or in the background and wait for it. Do not edit files while it runs —
 the reviewer reads the live working tree.
 
-**Codex as implementer:** the script calls the Claude CLI, which needs
-network access. Run it outside the sandbox (request escalated permissions
-for this command).
+**Codex as implementer**
+
+Start the review with Claude Code (`review.sh claude`). Request escalated
+permissions for the command because the Claude CLI needs network access.
+If execution or transfer of review data to Claude is blocked, stop,
+explicitly ask the human for approval, and wait for it before retrying.
+The automatic approval check still decides whether the command may run.
+Use Codex or any other reviewer only after the human explicitly approves
+the switch.
 
 The review is printed on stdout (empty on exits 7/8). The last stderr line
 is the status:
