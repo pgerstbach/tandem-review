@@ -55,7 +55,7 @@ new_repo() {
 
 export FAKE_DIR="$T"
 export TANDEM_CLAUDE_CMD="$FAKE" TANDEM_CODEX_CMD="$FAKE" TANDEM_ROLE=codex TANDEM_LOG_DIR="$T/log"
-unset SUMMARY FOCUS TEST_CMD ROUND PREV_RESPONSE HUMAN_ANSWERS TANDEM_CLAUDE_ARGS TANDEM_CODEX_ARGS FAKE_SLEEP FAKE_TOUCH FAKE_RC FAKE_CHILD FAKE_IGNORE_TERM FAKE_STDERR FAKE_TOUCH_EARLY
+unset SUMMARY FOCUS TEST_CMD ROUND PREV_RESPONSE HUMAN_ANSWERS TANDEM_MODE DOCS TESTS_RUN TANDEM_ALLOW_MAX_EFFORT TANDEM_MAX_ROUNDS TANDEM_CLAUDE_ARGS TANDEM_CODEX_ARGS FAKE_SLEEP FAKE_TOUCH FAKE_RC FAKE_CHILD FAKE_IGNORE_TERM FAKE_STDERR FAKE_TOUCH_EARLY
 
 # run <target> [base] — runs review.sh; sets RC and ERR.
 run() {
@@ -489,6 +489,90 @@ printf '\n\n' | HOME="$BLOCKED_HOME" "$ROOT/scripts/install.sh" > "$T/install-ou
 RC=$?; expect_rc "unwritable target directory -> failure" 1
 expect_not_in "failed mkdir never reported as installed" "$T/install-out" "Installed: $BLOCKED_HOME/.claude/skills/tandem-review"
 chmod 755 "$BLOCKED_HOME/.claude"
+
+echo "design mode"
+new_repo
+DESIGN_OK='## Verdict\nCONCERNS\n\n## Approach\nsound with changes — fine overall\n\n## Findings\n\n### Design\n- x\n\n## Simpler alternative\nStop instead of converting.\n'
+respond "$DESIGN_OK"
+TANDEM_MODE=design run auto; expect_rc "valid design response -> 10" 10
+case "$ERR" in *"verdict=CONCERNS questions=0 changed=no approach=sound-with-changes response="*) ok "approach in status line" ;; *) fail "approach in status line" "$ERR" ;; esac
+DESIGN_RESP=$(printf '%s\n' "$ERR" | sed -n 's/.*response=//p' | tail -n1)
+expect_in "approach recorded in meta" "$(dirname "$DESIGN_RESP")/meta" 'approach=sound-with-changes'
+expect_in "design request template used" "$T/prompt.txt" '# Design review request'
+expect_in "design response format embedded" "$T/prompt.txt" '## Simpler alternative'
+expect_in "design default round limit 2" "$T/prompt.txt" 'Round: 1 of at most 2'
+respond '## Verdict\nAPPROVE\n\n## Approach: **Reconsider** — wrong layer\n\n## Simpler alternative\n- none, because x\n'
+TANDEM_MODE=design run auto; expect_rc "approach on heading line, bold -> valid" 0
+case "$ERR" in *"approach=reconsider"*) ok "reconsider parsed" ;; *) fail "reconsider parsed" "$ERR" ;; esac
+respond '## Verdict\nAPPROVE\n\n## Approach\nsound\n\n## Simpler alternative\nnone — it is minimal\n'
+TANDEM_MODE=design run auto; case "$ERR" in *"approach=sound response="*) ok "plain sound parsed" ;; *) fail "plain sound parsed" "$ERR" ;; esac
+respond '## Verdict\nCONCERNS\n\n## Simpler alternative\nnone\n'
+TANDEM_MODE=design run auto; expect_rc "missing Approach keeps the verdict -> 10" 10
+case "$ERR" in *"no valid '## Approach'"*"verdict=CONCERNS"*"approach=none"*) ok "missing Approach warns, approach=none" ;; *) fail "missing Approach warns, approach=none" "$ERR" ;; esac
+respond '## Verdict\nAPPROVE\n\n## Approach\nsoundish\n'
+TANDEM_MODE=design run auto; expect_rc "invalid approach word -> verdict kept" 0
+case "$ERR" in *"approach=none"*) ok "invalid approach word -> approach=none" ;; *) fail "invalid approach word -> approach=none" "$ERR" ;; esac
+respond '## Verdict\nAPPROVE\n\n## Approach\n```\nsound\n```\n'
+TANDEM_MODE=design run auto; case "$ERR" in *"approach=none"*) ok "fenced approach ignored" ;; *) fail "fenced approach ignored" "$ERR" ;; esac
+respond '## Verdict\nAPPROVE\n\n## Approach\nsound\n\n## Questions for the human\n- Drop the feature?\n'
+TANDEM_MODE=design run auto; expect_rc "question without Simpler alternative -> 30" 30
+respond '## Verdict\nAPPROVE\n\n## Questions for the human\n- Drop the feature?\n'
+TANDEM_MODE=design run auto; expect_rc "question without Approach -> 30" 30
+case "$ERR" in *"no valid '## Approach'"*"questions=1"*"approach=none"*) ok "question without Approach still warns" ;; *) fail "question without Approach still warns" "$ERR" ;; esac
+respond 'no verdict\n\n## Approach\nsound\n'
+TANDEM_MODE=design run auto; expect_rc "design without verdict -> 6" 6
+case "$ERR" in *"verdict=MALFORMED"*"approach=none"*) ok "malformed reports approach=none" ;; *) fail "malformed reports approach=none" "$ERR" ;; esac
+respond "$DESIGN_OK"
+TANDEM_MODE=other run auto; expect_rc "unknown TANDEM_MODE -> 1" 1
+respond '## Verdict\nAPPROVE\n'
+run auto; expect_rc "code mode ignores missing Approach" 0
+expect_not_in "code mode status has no approach" "$T/err" 'approach='
+expect_in "code mode request template" "$T/prompt.txt" '# Code review request'
+
+respond "$DESIGN_OK"
+mkdir -p docs; printf 'decision\n' > docs/adr.md; printf 'proposal\n' > docs/prop.md
+git add -A && git commit -qm docs
+TANDEM_MODE=design run auto; expect_rc "design without diff or DOCS -> 1" 1
+TANDEM_MODE=design DOCS="docs/adr.md:docs/prop.md" run auto; expect_rc "design with DOCS and no diff -> 10" 10
+expect_in "DOCS listed in prompt" "$T/prompt.txt" '- `docs/prop.md`'
+expect_in "no-diff note in prompt" "$T/prompt.txt" 'No code change'
+expect_not_in "no diff command without a diff" "$T/prompt.txt" 'Get the diff with exactly'
+DOCS="docs/adr.md" run auto; expect_rc "code mode with DOCS still needs a diff -> 1" 1
+TANDEM_MODE=design DOCS="docs/missing.md" run auto; expect_rc "missing DOCS file -> 1" 1
+printf 'outside\n' > "$T/outside.md"
+TANDEM_MODE=design DOCS="$T/outside.md" run auto; expect_rc "DOCS outside the repository -> 1" 1
+TANDEM_MODE=design DOCS="../$(basename "$T")/outside.md" run auto; expect_rc "DOCS escaping with .. -> 1" 1
+printf 'more\n' >> docs/adr.md
+printf 'test_cmd=npm test\n' > .tandem-review
+TANDEM_MODE=design DOCS="docs/adr.md" run auto
+expect_not_in "design ignores .tandem-review test_cmd" "$T/prompt.txt" '`npm test`'
+expect_in "design says no tests" "$T/prompt.txt" 'design review, do not run tests'
+expect_in "diff shown when there is one" "$T/prompt.txt" 'Get the diff with exactly'
+TANDEM_MODE=design TEST_CMD="make check" run auto
+expect_in "design honours explicit TEST_CMD" "$T/prompt.txt" '`make check`'
+rm -f .tandem-review
+TANDEM_MODE=design HUMAN_ANSWERS="1-3 ok, drop 4" run auto
+expect_in "design human decisions heading" "$T/prompt.txt" '### Decisions from the human'
+expect_in "design human decisions text" "$T/prompt.txt" '1-3 ok, drop 4'
+
+echo "tests run by the implementer"
+respond '## Verdict\nAPPROVE\n'
+TESTS_RUN="uv run pytest → 42 passed" run auto
+expect_in "TESTS_RUN in prompt" "$T/prompt.txt" 'uv run pytest → 42 passed'
+expect_in "TESTS_RUN marked as reported" "$T/prompt.txt" 'reported, not verified'
+run auto; expect_not_in "no TESTS_RUN section without it" "$T/prompt.txt" 'Tests the implementer ran'
+
+echo "effort limit"
+for bad in "--effort max" "--effort=xhigh" "-c model_reasoning_effort=xhigh" "-c model_reasoning_effort=\"max\"" "--effort ULTRA"; do
+    rm -f "$T/prompt.txt"
+    TANDEM_CLAUDE_ARGS="$bad" run claude
+    if [ "$RC" -eq 1 ] && [ ! -e "$T/prompt.txt" ]; then ok "effort '$bad' refused"; else fail "effort '$bad' refused" "exit $RC"; fi
+done
+case "$ERR" in *"TANDEM_ALLOW_MAX_EFFORT=1"*) ok "refusal names TANDEM_ALLOW_MAX_EFFORT" ;; *) fail "refusal names TANDEM_ALLOW_MAX_EFFORT" "$ERR" ;; esac
+TANDEM_CODEX_ARGS="-c model_reasoning_effort=xhigh" run codex; expect_rc "codex effort xhigh refused" 1
+TANDEM_ALLOW_MAX_EFFORT=1 TANDEM_CLAUDE_ARGS="--effort max" run claude; expect_rc "max effort allowed with TANDEM_ALLOW_MAX_EFFORT=1" 0
+TANDEM_CLAUDE_ARGS="--effort high --model max-model" run claude; expect_rc "effort high and a model name with 'max' allowed" 0
+TANDEM_CODEX_ARGS="-c model_reasoning_effort=high" run codex; expect_rc "codex effort high allowed" 0
 
 echo "static checks"
 if bash -n "$REVIEW" && bash -n "$SELF" && bash -n "$ROOT/scripts/install.sh"; then ok "bash -n"; else fail "bash -n"; fi

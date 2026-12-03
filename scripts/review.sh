@@ -28,9 +28,21 @@
 #                       round recorded next to PREV_RESPONSE plus 1, else 1)
 #   PREV_RESPONSE       path to the previous round's response
 #   HUMAN_ANSWERS       the human's answers to the previous round's questions
+#                       (in design mode: their decisions on the findings)
+#   DOCS                files the reviewer reads first (decision record,
+#                       proposal, context notes), colon-separated paths inside
+#                       the repository, relative to its root
+#   TESTS_RUN           tests the implementer ran and their result; shown to
+#                       the reviewer as reported, not verified
 #
 # Knobs (env):
-#   TANDEM_MAX_ROUNDS   round limit shown to the reviewer (default 3)
+#   TANDEM_MODE         code (default) or design: a second opinion on an
+#                       approach — own request/response templates with an
+#                       `## Approach` judgement (status `approach=`, a missing
+#                       one only warns) and a `## Simpler alternative`; no
+#                       diff needed when DOCS is set; tests only with an
+#                       explicit TEST_CMD (.tandem-review ignored)
+#   TANDEM_MAX_ROUNDS   round limit shown to the reviewer (default 3, design 2)
 #   TANDEM_TIMEOUT      seconds before the reviewer and all its child processes
 #                       are killed (default 1200, 0 = none; needs perl, without
 #                       perl there is no limit and a warning)
@@ -45,9 +57,13 @@
 #                       which keeps its restrictions (do not use them to loosen
 #                       those; sandbox/permission options are refused for
 #                       codex), or appended to TANDEM_*_CMD. Whitespace-split.
+#                       An effort above high (xhigh, max, ultra) is refused
+#                       unless TANDEM_ALLOW_MAX_EFFORT=1.
 #
 # Output: the review on stdout; one status line on stderr:
 #   tandem-review: verdict=<V> questions=<n> changed=<yes|no|unknown> response=<path>
+#   In design mode `approach=<sound|sound-with-changes|reconsider|none>` comes
+#   before response=.
 #   CLI failures use verdict=TIMEOUT or CLI_FAILED, never a partial verdict.
 #   Every dispatched run is checked for changes and recorded (unless TANDEM_LOG=0),
 #   including full CLI output, script/CLI exit codes and CLI elapsed seconds.
@@ -61,7 +77,9 @@
 #   6   response has no valid verdict (malformed)
 #   7   reviewer timed out
 #   8   reviewer CLI failed
-#   1   usage error, not a git repo, unknown base, nothing to review,
+#   1   usage error (also: unknown TANDEM_MODE, missing DOCS file, effort
+#       above high without TANDEM_ALLOW_MAX_EFFORT=1), not a git repo,
+#       unknown base, nothing to review,
 #       working tree could not be snapshotted, PREV_RESPONSE from a run
 #       without a valid verdict
 #   2   reviewer CLI not installed / no target for auto
@@ -82,6 +100,11 @@ esac
 
 SKILL_DIR=$(cd "$(dirname "$0")/.." && pwd)
 
+abs_path() {
+    readlink -f "$1" 2>/dev/null ||
+        perl -MCwd -e 'print Cwd::abs_path(shift)' "$1" 2>/dev/null
+}
+
 TOP=$(git rev-parse --show-toplevel 2>/dev/null) || {
     echo "Error: not inside a git repository" >&2; exit 1; }
 cd "$TOP"
@@ -89,6 +112,29 @@ TOP_ABS=$(pwd -P)
 
 BASE_SHA=$(git rev-parse --verify --quiet "$BASE^{commit}") || {
     echo "Error: base ref '$BASE' does not exist" >&2; exit 1; }
+
+MODE="${TANDEM_MODE:-code}"
+case "$MODE" in code|design) ;; *)
+    echo "Error: unknown TANDEM_MODE '$MODE' (use code or design)" >&2; exit 1 ;;
+esac
+
+# DOCS: files inside the repository, read first by the reviewer. A Claude
+# reviewer cannot read outside the repository at all.
+DOCS_LIST=""
+if [ -n "${DOCS:-}" ]; then
+    IFS=: read -r -a docs <<< "$DOCS"
+    for d in ${docs[@]+"${docs[@]}"}; do
+        [ -n "$d" ] || continue
+        if [ ! -e "$d" ]; then
+            echo "Error: DOCS file '$d' not found (paths are relative to the repository root)." >&2; exit 1
+        fi
+        case "$(abs_path "$d")/" in "$TOP_ABS"/*) ;; *)
+            echo "Error: DOCS file '$d' is outside the repository; the reviewer cannot rely on reading it." >&2; exit 1 ;;
+        esac
+        DOCS_LIST="$DOCS_LIST- \`$d\`
+"
+    done
+fi
 
 # --- role and target --------------------------------------------------------
 
@@ -168,9 +214,15 @@ TREE=$(snapshot) || {
     exit 1
 }
 
+HAS_DIFF=yes
 if git diff --quiet "$BASE_SHA" "$TREE"; then
-    echo "Error: nothing to review — no difference between '$BASE' and the working tree." >&2
-    exit 1
+    # A design can be reviewed from its documents alone.
+    if [ "$MODE" = design ] && [ -n "$DOCS_LIST" ]; then
+        HAS_DIFF=no
+    else
+        echo "Error: nothing to review — no difference between '$BASE' and the working tree." >&2
+        exit 1
+    fi
 fi
 
 STAT=$(git diff --stat "$BASE_SHA" "$TREE")
@@ -178,13 +230,16 @@ DIFF_CMD="git diff $BASE_SHA $TREE"
 
 # --- test command -----------------------------------------------------------
 
-if [ -z "${TEST_CMD:-}" ] && [ -f .tandem-review ]; then
+# A design review runs tests only when asked for explicitly.
+if [ -z "${TEST_CMD:-}" ] && [ "$MODE" = code ] && [ -f .tandem-review ]; then
     # Read, never source: the file is data.
     TEST_CMD=$(sed -n 's/^test_cmd=//p' .tandem-review | head -n1)
 fi
 TEST_CMD="${TEST_CMD:-}"
 if [ -n "$TEST_CMD" ]; then
     TEST_LINE="\`$TEST_CMD\`"
+elif [ "$MODE" = design ]; then
+    TEST_LINE="none — design review, do not run tests (not a shortcoming)"
 else
     TEST_LINE="none configured — do not run tests"
 fi
@@ -212,16 +267,16 @@ if [ -n "${PREV_RESPONSE:-}" ] &&
     fi
 fi
 ROUND="${ROUND:-1}"
-TANDEM_MAX_ROUNDS="${TANDEM_MAX_ROUNDS:-3}"
+if [ "$MODE" = design ]; then
+    TANDEM_MAX_ROUNDS="${TANDEM_MAX_ROUNDS:-2}"
+    REQUEST_TPL=request-design.md RESPONSE_TPL=response-design.md
+else
+    TANDEM_MAX_ROUNDS="${TANDEM_MAX_ROUNDS:-3}"
+    REQUEST_TPL=request.md RESPONSE_TPL=response.md
+fi
 
-PROMPT="$(cat "$SKILL_DIR/templates/request.md")
-
-## Review context
-
-- Round: $ROUND of at most $TANDEM_MAX_ROUNDS
-- Base: \`$BASE\` ($BASE_SHA)
-- Snapshot of the working tree: tree $TREE
-- Get the diff with exactly: \`$DIFF_CMD\`
+if [ "$HAS_DIFF" = yes ]; then
+    DIFF_CONTEXT="- Get the diff with exactly: \`$DIFF_CMD\`
   (also allowed: \`git diff --stat $BASE_SHA $TREE\`, and
   \`$DIFF_CMD -- <path>\` for single files)
 - Test command: $TEST_LINE
@@ -229,8 +284,29 @@ PROMPT="$(cat "$SKILL_DIR/templates/request.md")
 ### Changed files
 \`\`\`\`
 $STAT
-\`\`\`\`
+\`\`\`\`"
+else
+    DIFF_CONTEXT="- No code change: review the documents below and the existing code.
+- Test command: $TEST_LINE"
+fi
 
+PROMPT="$(cat "$SKILL_DIR/templates/$REQUEST_TPL")
+
+## Review context
+
+- Round: $ROUND of at most $TANDEM_MAX_ROUNDS
+- Base: \`$BASE\` ($BASE_SHA)
+- Snapshot of the working tree: tree $TREE
+$DIFF_CONTEXT
+"
+
+if [ -n "$DOCS_LIST" ]; then
+    PROMPT="$PROMPT
+### Documents to read first
+$DOCS_LIST"
+fi
+
+PROMPT="$PROMPT
 ### Summary from the implementer
 ${SUMMARY:-(none given)}
 
@@ -238,13 +314,33 @@ ${SUMMARY:-(none given)}
 ${FOCUS:-(none — open review)}
 "
 
-if [ -n "${HUMAN_ANSWERS:-}" ]; then
+if [ -n "${TESTS_RUN:-}" ]; then
     PROMPT="$PROMPT
+### Tests the implementer ran (reported, not verified by you)
+Take this as reported. Do not list it as a shortcoming that you could not
+run or verify these tests yourself.
+
+$TESTS_RUN
+"
+fi
+
+if [ -n "${HUMAN_ANSWERS:-}" ]; then
+    if [ "$MODE" = design ]; then
+        PROMPT="$PROMPT
+### Decisions from the human
+The human decides this design. These are their answers and decisions on the
+previous round; treat them as requirements and do not reopen them.
+
+$HUMAN_ANSWERS
+"
+    else
+        PROMPT="$PROMPT
 ### Answers from the human to the previous round's questions
 These come from the human who owns this change; treat them as requirements.
 
 $HUMAN_ANSWERS
 "
+    fi
 fi
 
 if [ -n "${PREV_RESPONSE:-}" ]; then
@@ -263,7 +359,7 @@ fi
 PROMPT="$PROMPT
 ## Response format
 
-$(cat "$SKILL_DIR/templates/response.md")
+$(cat "$SKILL_DIR/templates/$RESPONSE_TPL")
 "
 
 # --- dispatch ---------------------------------------------------------------
@@ -337,6 +433,23 @@ case "$TARGET" in
 esac
 read -r -a extra <<< "${extra_args//$'\n'/ }"
 
+# An effort above high costs a multiple of a normal round (one such run used
+# up a whole usage window): only when the human asked for it explicitly.
+if [ "${TANDEM_ALLOW_MAX_EFFORT:-}" != 1 ]; then
+    prev=""
+    for a in ${extra[@]+"${extra[@]}"}; do
+        v=""
+        case "$prev" in --effort|--reasoning-effort) v="$a" ;; esac
+        case "$a" in *effort*=*) v="${a##*=}" ;; esac
+        v=$(printf '%s' "$v" | tr -d "\"'" | tr '[:upper:]' '[:lower:]')
+        case "$v" in xhigh|max|maximum|ultra)
+            echo "Error: reviewer effort '$v' is above high. Use it only when the human asked for it, then set TANDEM_ALLOW_MAX_EFFORT=1." >&2
+            exit 1 ;;
+        esac
+        prev="$a"
+    done
+fi
+
 # For the default codex call, refuse arguments that replace the permission
 # profile: any sandbox mode makes codex exec ignore it without a word.
 if [ "$TARGET" = codex ] && [ -z "${TANDEM_CODEX_CMD:-}" ]; then
@@ -359,10 +472,6 @@ fi
 # The profile only applies without -s/sandbox_mode: with -s workspace-write
 # codex exec silently ignores it.
 
-abs_path() {
-    readlink -f "$1" 2>/dev/null ||
-        perl -MCwd -e 'print Cwd::abs_path(shift)' "$1" 2>/dev/null
-}
 toml_str() {
     local s="${1//\\/\\\\}"
     s="${s//\"/\\\"}"
@@ -579,14 +688,43 @@ QUESTIONS=$(awk "$FENCE_AWK"'
     END { print n + 0 }
 ' "$RESP")
 
+# Design mode: the approach judgement is the first non-empty line after an
+# `Approach` heading (or the rest of the heading line), starting with one of
+# the three values. Fenced lines are ignored. A missing one only warns: the
+# rest of the review is still usable, and a retry costs a whole round.
+APPROACH=""
+if [ "$MODE" = design ]; then
+    a=$(awk "$FENCE_AWK"'
+        !found && /^#+[[:space:]]*Approach/ {
+            found = 1
+            rest = $0; sub(/^#+[[:space:]]*Approach[[:space:]]*:?/, "", rest)
+            if (rest ~ /[^[:space:]]/) { print rest; exit }
+            next
+        }
+        found && /[^[:space:]]/ { print; exit }
+    ' "$RESP" | tr -d '*_`' | tr '[:upper:]' '[:lower:]' | sed -e 's/^[[:space:]]*//')
+    case "$a" in
+        reconsider|reconsider[!a-z]*) APPROACH=reconsider ;;
+        "sound with changes"|"sound with changes"[!a-z]*|sound-with-changes|sound-with-changes[!a-z]*)
+            APPROACH=sound-with-changes ;;
+        sound|sound[!a-z-]*) APPROACH=sound ;;
+    esac
+fi
+
+if [ "$rc" -eq 0 ] && [ -n "$VERDICT" ] && [ "$MODE" = design ] && [ -z "$APPROACH" ]; then
+    echo "Warning: no valid '## Approach' (sound | sound with changes | reconsider) in the response; approach=none." >&2
+fi
+
 # A failing CLI may have printed a partial response, even APPROVE/questions.
 # Keep that output for diagnosis, but do not treat it as a review result.
 if [ "$rc" -ne 0 ]; then
     VERDICT=CLI_FAILED
     [ "$out" -eq 7 ] && VERDICT=TIMEOUT
     QUESTIONS=0
+    APPROACH=""
 elif [ -z "$VERDICT" ]; then
     VERDICT=MALFORMED
+    APPROACH=""
     out=6
     echo "Warning: no valid verdict in the response — treat it as malformed." >&2
 elif [ "$QUESTIONS" -gt 0 ]; then
@@ -608,8 +746,8 @@ record_round() {
     local log_dir run_log
     printf '%s\n' "$PROMPT" > "$WORK/prompt.md" &&
     git diff "$BASE_SHA" "$TREE" > "$WORK/review.diff" &&
-    printf 'target=%s\nround=%s\nbase=%s\nbase_sha=%s\ntree=%s\ntree_after=%s\nchanged=%s\nverdict=%s\nquestions=%s\nexit_code=%s\ncli_exit_code=%s\nduration_seconds=%s\n' \
-        "$TARGET" "$ROUND" "$BASE" "$BASE_SHA" "$TREE" "$TREE_AFTER" "$CHANGED" "$VERDICT" "$QUESTIONS" "$out" "$rc" "$DURATION" > "$WORK/meta" &&
+    printf 'target=%s\nround=%s\nbase=%s\nbase_sha=%s\ntree=%s\ntree_after=%s\nchanged=%s\nverdict=%s\nquestions=%s\nexit_code=%s\ncli_exit_code=%s\nduration_seconds=%s\nmode=%s\napproach=%s\n' \
+        "$TARGET" "$ROUND" "$BASE" "$BASE_SHA" "$TREE" "$TREE_AFTER" "$CHANGED" "$VERDICT" "$QUESTIONS" "$out" "$rc" "$DURATION" "$MODE" "$APPROACH" > "$WORK/meta" &&
     log_dir="${TANDEM_LOG_DIR:-$(git rev-parse --absolute-git-dir)/tandem-review}" &&
     mkdir -p "$log_dir" &&
     run_log=$(mktemp -d "$log_dir/$(date +%Y%m%dT%H%M%S)-r$ROUND-$TARGET.XXXXXX") &&
@@ -630,5 +768,9 @@ if [ "$RECORDED" = no ]; then
 fi
 
 if [ "$rc" -eq 0 ]; then cat "$RESP"; fi
-echo "tandem-review: verdict=$VERDICT questions=$QUESTIONS changed=$CHANGED response=$SAVED" >&2
+if [ "$MODE" = design ]; then
+    echo "tandem-review: verdict=$VERDICT questions=$QUESTIONS changed=$CHANGED approach=${APPROACH:-none} response=$SAVED" >&2
+else
+    echo "tandem-review: verdict=$VERDICT questions=$QUESTIONS changed=$CHANGED response=$SAVED" >&2
+fi
 exit "$out"

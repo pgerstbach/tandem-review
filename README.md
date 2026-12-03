@@ -112,6 +112,18 @@ SUMMARY="Adds div() with tests" \
 Nothing has to be committed. The default base `HEAD` reviews exactly the
 uncommitted changes.
 
+For a second opinion on an approach rather than a code review — an
+architecture decision, a proposal, a migration plan — use design mode. It
+asks for a judgement of the approach (`sound | sound with changes |
+reconsider`), weighs findings by who is really affected, requires a simpler
+alternative, and needs no diff when documents are given:
+
+```bash
+TANDEM_MODE=design DOCS="docs/decisions/0012-x.md" \
+SUMMARY="Goal, constraints, affected projects" \
+  ~/src/tandem-review/scripts/review.sh codex
+```
+
 ## Where your code goes — read this first
 
 The reviewer runs **live in your working directory** with the permissions
@@ -176,11 +188,13 @@ following it. That is a mitigation, not a guarantee.
 6. On a timeout the reviewer and all its child processes are terminated
    before the script returns.
 
-`SKILL.md` turns the exit codes into the loop: fix or reject each finding,
-re-run with the previous response, stop at APPROVE (open suggestions are
-optional), stop and ask you on exit 30, retry 6/7/8 once, escalate after
-`TANDEM_MAX_ROUNDS` (default 3) or when the agents disagree on the same finding
-twice.
+In code mode, `SKILL.md` turns the exit codes into the loop: fix or reject
+each finding, re-run with the previous response, stop at APPROVE (open
+suggestions are optional), stop and ask you on exit 30, retry 6/7/8 once,
+escalate after `TANDEM_MAX_ROUNDS` (default 3), when the agents disagree on
+the same finding twice, or when rounds bring only new edge cases in the same
+place. In design mode the agent hands every round's findings to you, with a
+recommendation for each, and changes nothing before you decide.
 
 ## Configuration
 
@@ -189,10 +203,14 @@ All inputs are environment variables; the full list is in the header of
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `TEST_CMD` | `test_cmd=` in `.tandem-review` | Test command the reviewer may run |
-| `TANDEM_MAX_ROUNDS` | `3` | Rounds before escalating to you |
+| `TEST_CMD` | `test_cmd=` in `.tandem-review` (code mode) | Test command the reviewer may run |
+| `TESTS_RUN` | — | Tests the implementer ran, shown to the reviewer as reported |
+| `TANDEM_MODE` | `code` | `design` for a second opinion on an approach |
+| `DOCS` | — | Files in the repository the reviewer reads first (colon-separated) |
+| `TANDEM_MAX_ROUNDS` | `3` (design: `2`) | Rounds before escalating to you |
 | `TANDEM_TIMEOUT` | `1200` | Seconds per review (`0` = no limit) |
 | `TANDEM_CLAUDE_ARGS` / `TANDEM_CODEX_ARGS` | — | Extra reviewer arguments, e.g. model and effort |
+| `TANDEM_ALLOW_MAX_EFFORT` | — | `1` allows an effort above `high` (refused otherwise) |
 | `TANDEM_CODEX_READ` | `codex_read=` lines in `.tandem-review` | Extra directories a Codex reviewer may read (colon-separated) |
 | `TANDEM_LOG_DIR` / `TANDEM_LOG=0` | `.git/tandem-review` | Where runs are recorded / record only the response |
 

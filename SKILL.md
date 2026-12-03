@@ -40,6 +40,13 @@ FOCUS="What the reviewer should look at" \
   `TANDEM_CODEX_READ`); do not add it on your own.
 - Model or effort: `TANDEM_CLAUDE_ARGS` / `TANDEM_CODEX_ARGS` (e.g. `--model
   opus`), only when the human asked for it, never to loosen restrictions.
+  An effort above `high` (`xhigh`, `max`, `ultra`) can use up the human's
+  quota in one round: the script refuses it unless `TANDEM_ALLOW_MAX_EFFORT=1`,
+  which you set only when the human explicitly asked for that effort.
+- `TESTS_RUN="<command> → <result>"`: tests you ran yourself (e.g. when the
+  reviewer's sandbox cannot run them). The reviewer takes them as reported.
+- For a second opinion on an approach rather than a code review, see
+  "Design mode" below.
 
 **A review takes minutes.** Run the command with a long tool timeout (≥ 20
 min) or in the background and wait for it. Do not edit files while it runs —
@@ -62,11 +69,18 @@ is the status:
 tandem-review: verdict=CONCERNS questions=0 changed=no response=<path>
 ```
 
+In design mode it also has `approach=<sound|sound-with-changes|reconsider|none>`.
+
 Every dispatched run is recorded; next to `response=` are `cli.log`,
 `prompt.md`, `review.diff` and `meta` (with `TANDEM_LOG=0` only the response). On exits 7/8 the status says
 `verdict=TIMEOUT` / `CLI_FAILED`, and any partial response is not a verdict.
 
 ## What to do with the result
+
+**In design mode the human triages, not you** (see "Design mode" below):
+after every round with a verdict, present the findings and wait before
+changing anything; only exits 6, 7, 8, 1 and 2 are handled as below. The
+table and "Triage" are the code-mode loop.
 
 | Exit | Meaning | Action |
 |------|---------|--------|
@@ -74,8 +88,8 @@ Every dispatched run is recorded; next to `response=` are `cli.log`,
 | `10` | CONCERNS | Triage every finding (below). If you changed code or `changed` is not `no`, run the next round; otherwise you are done. |
 | `20` | BLOCK | Fix the blocking findings, triage the rest, run the next round. |
 | `30` | Questions for the human | **Stop the loop.** Pass the questions to the human verbatim, wait for the answer, then run the next round with `HUMAN_ANSWERS`. The verdict is in the status line; handle its findings in the same round. |
-| `6` | Malformed response | Retry the same round once. If it fails again, report to the human. |
-| `7`, `8` | Timeout / CLI failed | Read `cli.log`. Retry once only if the cause is plausibly transient (or the time limit too short); otherwise report the error and its path to the human. |
+| `6` | Malformed response (no valid verdict) | Retry the same round once. If it fails again, report to the human. |
+| `7`, `8` | Timeout / CLI failed | Read `cli.log`. Retry once only if the cause is plausibly transient (or the time limit too short); otherwise report the error and its path to the human. A usage or rate limit is not transient: do not retry, ask the human. |
 | `1`, `2` | Usage / setup error | Fix the call (wrong base, nothing to review, bad `PREV_RESPONSE`); do not count it as a round. For a missing CLI, pass the script's install hint to the human. |
 
 **Not logged in** (expired/revoked token, invalid OAuth grant): stop and
@@ -115,7 +129,58 @@ both positions — when:
    APPROVE with `changed=no` or a CONCERNS round with `changed=no` that
    needed no further changes, or
 2. you and the reviewer disagree on the same finding twice: you rejected it
-   with a reason, and the reviewer raised it again in two later rounds.
+   with a reason, and the reviewer raised it again in two later rounds, or
+3. **the findings stop converging:** two rounds in a row bring only new edge
+   cases in the same area (same file or function) instead of confirming the
+   fixes. Do not fix the next batch. Ask the human whether to cut scope,
+   with options such as: drop the feature, stop with a message instead of
+   handling the cases, or leave it as it is. More fixes there usually mean
+   more code for cases nobody has.
+
+## Design mode — a second opinion on an approach
+
+Use **code mode** (the default) to check a change for defects. Use **design
+mode** (`TANDEM_MODE=design`) when the question is whether the approach is
+right: an architecture or design decision, a proposal, a migration plan, or
+the human asking "is our way fundamentally sound?". It needs no diff when
+`DOCS` is given.
+
+```bash
+TANDEM_MODE=design \
+DOCS="docs/decisions/0012-x.md:proposals/x/README.md" \
+SUMMARY="Goal, constraints, what is out of scope, which real projects are affected" \
+FOCUS="The question the human wants answered" \
+<skill-dir>/scripts/review.sh auto [base-ref]
+```
+
+- **Give neutral context.** `DOCS` are files inside the repository the
+  reviewer reads first (colon-separated, relative to the root). Put goal,
+  constraints, what is out of scope and the real projects affected into
+  `SUMMARY` or a context file in `DOCS`; do not argue for your solution.
+  Neighbouring repositories a Codex reviewer should check go into
+  `codex_read`.
+- **The response** has `## Approach` (`sound | sound with changes |
+  reconsider`, separate from the verdict), the reviewer's understanding of
+  goal and blast radius, findings as Design / Defects / Nits with who is
+  affected, how often and the fix cost, and a required `## Simpler
+  alternative`. A missing Approach only warns (`approach=none`); check
+  both sections yourself and tell the human if one is missing or empty.
+- **The human triages.** After every round, give the human the approach
+  judgement and the numbered findings, each with your recommendation (fix,
+  reject, simpler alternative), and wait. Pass their answers verbatim as
+  `HUMAN_ANSWERS` to the next round, even if the reviewer asked no
+  questions. Do not fix anything they have not approved.
+- **Rounds:** `TANDEM_MAX_ROUNDS` defaults to 2 here; after that the human
+  decides.
+- **Tests** run only with an explicit `TEST_CMD` (`.tandem-review` is
+  ignored in this mode); otherwise the reviewer writes "not applicable".
+- **Narrow final round:** once the design is settled, review only the last
+  commit (`base-ref` = its parent) with a FOCUS such as "Report only defects
+  that will actually occur when migrating <the named repositories>;
+  theoretical edge cases at most as non-blocking suggestions."
+- **Independent second opinion:** if the human wants a contrast, let a fresh
+  subagent (or the other agent) review the same documents independently,
+  without the first review, and show both side by side. Never automatically.
 
 ## Final summary for the human
 
@@ -134,4 +199,5 @@ When the loop ends, for whatever reason, tell the human briefly:
 | `scripts/review.sh` | Runs one review round. Options and exit codes in its header. |
 | `templates/request.md` | Instructions sent to the reviewer. |
 | `templates/response.md` | Response format the reviewer must use. |
+| `templates/request-design.md`, `templates/response-design.md` | The same for design mode. |
 | `tests/run-tests.sh` | Tests with fake reviewer CLIs. |
