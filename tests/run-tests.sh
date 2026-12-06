@@ -474,18 +474,33 @@ INSTALL_HOME="$T/install-home"; mkdir -p "$INSTALL_HOME"
 printf 'n\nn\n' | HOME="$INSTALL_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
 RC=$?; expect_rc "declining both installs nothing" 0
 if [ ! -e "$INSTALL_HOME/.claude/skills/tandem-review" ] && [ ! -e "$INSTALL_HOME/.agents/skills/tandem-review" ]; then ok "nothing installed when declined"; else fail "nothing installed when declined"; fi
-printf '\n\n' | HOME="$INSTALL_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+if [ ! -e "$INSTALL_HOME/.config/tandem-review/settings" ]; then ok "no attribution asked when nothing installed"; else fail "no attribution asked when nothing installed"; fi
+printf '\n\n\n' | HOME="$INSTALL_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
 RC=$?; expect_rc "default installation succeeds" 0
 if [ -L "$INSTALL_HOME/.claude/skills/tandem-review" ] && [ -L "$INSTALL_HOME/.agents/skills/tandem-review" ]; then ok "default installs Claude and Codex"; else fail "default installs Claude and Codex"; fi
+expect_in "attribution defaults to no" "$INSTALL_HOME/.config/tandem-review/settings" 'attribution=no'
 printf '\n\n' | HOME="$INSTALL_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
 RC=$?; expect_rc "installer is idempotent" 0
 expect_in "installer reports existing link" "$T/install-out" 'Already installed:'
+expect_not_in "attribution not asked again" "$T/install-out" 'Reviewed with tandem-review'
+if [ "$(grep -c '^attribution=' "$INSTALL_HOME/.config/tandem-review/settings")" = 1 ]; then ok "attribution recorded once"; else fail "attribution recorded once"; fi
+EOF_HOME="$T/eof-home"; mkdir -p "$EOF_HOME"
+printf '\n\n' | HOME="$EOF_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+RC=$?; expect_rc "two answers then EOF still installs" 0
+if [ -L "$EOF_HOME/.claude/skills/tandem-review" ] && [ ! -e "$EOF_HOME/.config/tandem-review/settings" ]; then ok "EOF at attribution records nothing"; else fail "EOF at attribution records nothing"; fi
+OPTIN_HOME="$T/optin-home"; mkdir -p "$OPTIN_HOME"
+printf 'y\nn\ny\n' | HOME="$OPTIN_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+RC=$?; expect_rc "opt-in installation succeeds" 0
+expect_in "attribution opt-in recorded" "$OPTIN_HOME/.config/tandem-review/settings" 'attribution=yes'
+NONL_HOME="$T/nonl-home"; mkdir -p "$NONL_HOME/.config/tandem-review"; printf 'other=1' > "$NONL_HOME/.config/tandem-review/settings"
+printf 'y\nn\ny\n' | HOME="$NONL_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+if grep -qx 'attribution=yes' "$NONL_HOME/.config/tandem-review/settings"; then ok "attribution on its own line after a file without newline"; else fail "attribution on its own line after a file without newline"; fi
 COLLISION_HOME="$T/collision-home"; mkdir -p "$COLLISION_HOME/.claude/skills/tandem-review"
-printf '\n\n' | HOME="$COLLISION_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+printf '\n\n\n' | HOME="$COLLISION_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
 RC=$?; expect_rc "installer refuses collision" 1
 expect_in "installer reports collision" "$T/install-out" 'Not replacing existing path:'
 BLOCKED_HOME="$T/blocked-home"; mkdir -p "$BLOCKED_HOME/.claude"; chmod 555 "$BLOCKED_HOME/.claude"
-printf '\n\n' | HOME="$BLOCKED_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+printf '\n\n\n' | HOME="$BLOCKED_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
 RC=$?; expect_rc "unwritable target directory -> failure" 1
 expect_not_in "failed mkdir never reported as installed" "$T/install-out" "Installed: $BLOCKED_HOME/.claude/skills/tandem-review"
 chmod 755 "$BLOCKED_HOME/.claude"
