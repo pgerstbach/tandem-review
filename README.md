@@ -74,6 +74,14 @@ Alternatively run `./scripts/install.sh` after cloning. It asks whether to
 install for Claude Code and for Codex (both default to yes) and never
 replaces an existing path.
 
+**Optional attribution.** The installer also asks (default no) whether
+pull request descriptions of reviewed changes should end with a line like
+`Reviewed with [tandem-review](https://github.com/pgerstbach/tandem-review): Codex, 3 rounds`.
+Without the installer, the agent asks you the first time it writes such a
+description. The answer is stored as `attribution=yes` or `attribution=no`
+in `~/.config/tandem-review/settings`; edit that line to change it. The
+line is added only after a clean review, never to commits or issues.
+
 Start a new session afterwards. To uninstall, remove the two symlinks.
 
 ## Use

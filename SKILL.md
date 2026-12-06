@@ -192,6 +192,25 @@ When the loop ends, for whatever reason, tell the human briefly:
 - open points or escalations, if any
 - whether the reviewer ran the tests, and the result
 
+## Attribution in pull requests (opt-in)
+
+Only when you write a pull request description anyway, for a change that
+went through this loop: look for an `attribution=` line in
+`~/.config/tandem-review/settings`.
+
+- `attribution=yes`: if the loop ended clean — the last round was APPROVE
+  or CONCERNS, either with `changed=no`, and you changed nothing after it —
+  end the description
+  with one line, before any other footer:
+  `Reviewed with [tandem-review](https://github.com/pgerstbach/tandem-review): <Reviewer>, <n> rounds`
+  (`1 round` when n is 1). Leave it out after an escalation or an unfinished
+  loop, in design mode, and everywhere else (commits, issues, comments).
+- `attribution=no`: add nothing.
+- No such line: ask the human once whether reviewed PR descriptions should
+  get that line from now on, and record the answer as `attribution=yes` or
+  `attribution=no` in that file (create the directory if needed). If you
+  cannot write it, give the human the command instead.
+
 ## Files
 
 | File | Purpose |
