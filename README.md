@@ -85,7 +85,8 @@ in `~/.config/tandem-review/settings`; edit that line to change it. The
 line is added only after a clean review, never to commits or issues.
 
 Start a new session afterwards. To uninstall, remove the clone and the
-`~/.claude/skills/tandem-review` link.
+`~/.claude/skills/tandem-review` link; with a clone elsewhere, remove the
+two links `~/.claude/skills/tandem-review` and `~/.agents/skills/tandem-review`.
 
 ## Use
 
