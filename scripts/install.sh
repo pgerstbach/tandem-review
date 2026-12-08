@@ -23,7 +23,8 @@ choose() {
 install_link() {
     local dir="$1" link="$1/tandem-review"
     mkdir -p "$dir" || return 1
-    if [ -L "$link" ] && [ "$(cd "$link" 2>/dev/null && pwd -P)" = "$SKILL_DIR" ]; then
+    # A link to this clone, or the clone itself (cloned into the skills folder).
+    if [ "$(cd "$link" 2>/dev/null && pwd -P)" = "$SKILL_DIR" ]; then
         printf 'Already installed: %s\n' "$link"
     elif [ -e "$link" ] || [ -L "$link" ]; then
         printf 'Not replacing existing path: %s\n' "$link" >&2

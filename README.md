@@ -62,17 +62,19 @@ CONCERNS
 ## Install
 
 ```bash
-git clone https://github.com/pgerstbach/tandem-review ~/src/tandem-review
-
+# Codex reads ~/.agents/skills directly
+git clone https://github.com/pgerstbach/tandem-review ~/.agents/skills/tandem-review
 # Claude Code
-mkdir -p ~/.claude/skills && ln -s ~/src/tandem-review ~/.claude/skills/tandem-review
-# Codex
-mkdir -p ~/.agents/skills && ln -s ~/src/tandem-review ~/.agents/skills/tandem-review
+mkdir -p ~/.claude/skills && ln -s ~/.agents/skills/tandem-review ~/.claude/skills/tandem-review
 ```
 
-Alternatively run `./scripts/install.sh` after cloning. It asks whether to
-install for Claude Code and for Codex (both default to yes) and never
-replaces an existing path.
+Or run `~/.agents/skills/tandem-review/scripts/install.sh` after cloning
+instead of the last line. It asks whether to install for Claude Code and for
+Codex (both default to yes), links what is missing and never replaces an
+existing path. `git pull` in the clone updates every agent.
+
+An existing clone elsewhere, linked into both folders as earlier versions of
+this README described, keeps working.
 
 **Optional attribution.** The installer also asks (default no) whether
 pull request descriptions of reviewed changes should end with a line like
@@ -82,7 +84,8 @@ description. The answer is stored as `attribution=yes` or `attribution=no`
 in `~/.config/tandem-review/settings`; edit that line to change it. The
 line is added only after a clean review, never to commits or issues.
 
-Start a new session afterwards. To uninstall, remove the two symlinks.
+Start a new session afterwards. To uninstall, remove the clone and the
+`~/.claude/skills/tandem-review` link.
 
 ## Use
 
@@ -112,9 +115,9 @@ By hand, one round:
 
 ```bash
 SUMMARY="Adds div() with tests" FOCUS="edge cases" \
-  ~/src/tandem-review/scripts/review.sh codex          # uncommitted changes only
+  ~/.agents/skills/tandem-review/scripts/review.sh codex          # uncommitted changes only
 SUMMARY="Adds div() with tests" \
-  ~/src/tandem-review/scripts/review.sh codex main     # everything since main
+  ~/.agents/skills/tandem-review/scripts/review.sh codex main     # everything since main
 ```
 
 Nothing has to be committed. The default base `HEAD` reviews exactly the
@@ -129,7 +132,7 @@ alternative, and needs no diff when documents are given:
 ```bash
 TANDEM_MODE=design DOCS="docs/decisions/0012-x.md" \
 SUMMARY="Goal, constraints, affected projects" \
-  ~/src/tandem-review/scripts/review.sh codex
+  ~/.agents/skills/tandem-review/scripts/review.sh codex
 ```
 
 ## Where your code goes — read this first
