@@ -54,8 +54,10 @@ new_repo() {
 }
 
 export FAKE_DIR="$T"
+# A private HOME, so a reviewers= line in the real settings changes nothing.
+export HOME="$T/home"; mkdir -p "$HOME"
 export TANDEM_CLAUDE_CMD="$FAKE" TANDEM_CODEX_CMD="$FAKE" TANDEM_ROLE=codex TANDEM_LOG_DIR="$T/log"
-unset SUMMARY FOCUS TEST_CMD ROUND PREV_RESPONSE HUMAN_ANSWERS TANDEM_MODE DOCS TESTS_RUN TANDEM_ALLOW_MAX_EFFORT TANDEM_MAX_ROUNDS TANDEM_CLAUDE_ARGS TANDEM_CODEX_ARGS FAKE_SLEEP FAKE_TOUCH FAKE_RC FAKE_CHILD FAKE_IGNORE_TERM FAKE_STDERR FAKE_TOUCH_EARLY
+unset TANDEM_REVIEWERS SUMMARY FOCUS TEST_CMD ROUND PREV_RESPONSE HUMAN_ANSWERS TANDEM_MODE DOCS TESTS_RUN TANDEM_ALLOW_MAX_EFFORT TANDEM_MAX_ROUNDS TANDEM_CLAUDE_ARGS TANDEM_CODEX_ARGS FAKE_SLEEP FAKE_TOUCH FAKE_RC FAKE_CHILD FAKE_IGNORE_TERM FAKE_STDERR FAKE_TOUCH_EARLY
 
 # run <target> [base] — runs review.sh; sets RC and ERR.
 run() {
@@ -223,6 +225,35 @@ case "$ERR" in *"-r1-codex."*) ok "auto as claude dispatched to codex" ;; *) fai
 TANDEM_ROLE='' CLAUDECODE='' CODEX_SANDBOX='' CODEX_SANDBOX_NETWORK_DISABLED='' CODEX_THREAD_ID='' \
     CODEX_MANAGED_BY_NPM='' CODEX_MANAGED_BY_BUN='' CODEX_MANAGED_BY_PNPM='' run auto
 expect_rc "auto with unknown role -> 2" 2
+TANDEM_ROLE=agy run auto; expect_rc "auto as another agent runs" 0
+case "$ERR" in *"-r1-claude."*) ok "auto as another agent picks claude by default" ;; *) fail "auto as another agent picks claude by default" "$ERR" ;; esac
+TANDEM_ROLE=agy TANDEM_REVIEWERS="codex claude" run auto
+case "$ERR" in *"-r1-codex."*) ok "TANDEM_REVIEWERS sets the order" ;; *) fail "TANDEM_REVIEWERS sets the order" "$ERR" ;; esac
+TANDEM_ROLE=codex TANDEM_REVIEWERS="codex,claude" run auto
+case "$ERR" in *"-r1-claude."*) ok "auto skips the implementer's own entry (commas allowed)" ;; *) fail "auto skips the implementer's own entry (commas allowed)" "$ERR" ;; esac
+mkdir -p "$HOME/.config/tandem-review"
+printf 'attribution=no\nreviewers=codex claude\n' > "$HOME/.config/tandem-review/settings"
+TANDEM_ROLE=agy run auto
+case "$ERR" in *"-r1-codex."*) ok "reviewers= in settings sets the order" ;; *) fail "reviewers= in settings sets the order" "$ERR" ;; esac
+TANDEM_ROLE=agy TANDEM_REVIEWERS=claude run auto
+case "$ERR" in *"-r1-claude."*) ok "TANDEM_REVIEWERS overrides settings" ;; *) fail "TANDEM_REVIEWERS overrides settings" "$ERR" ;; esac
+printf 'reviewers=codex\n' > .tandem-review
+TANDEM_ROLE=agy run auto
+case "$ERR" in *"-r1-codex."*) ok "reviewers= in .tandem-review is ignored" ;; *) fail "reviewers= in .tandem-review is ignored" "$ERR" ;; esac
+printf 'reviewers=claude\n' > .tandem-review
+TANDEM_ROLE=agy run auto
+case "$ERR" in *"-r1-codex."*) ok "reviewers= in .tandem-review cannot redirect" ;; *) fail "reviewers= in .tandem-review cannot redirect" "$ERR" ;; esac
+rm -f .tandem-review "$HOME/.config/tandem-review/settings"
+rm -f "$T/prompt.txt"
+TANDEM_ROLE=agy TANDEM_REVIEWERS="codex claude" TANDEM_CODEX_CMD="$T/does-not-exist" run auto
+expect_rc "missing CLI of the chosen reviewer -> 2" 2
+if [ ! -e "$T/prompt.txt" ]; then ok "no fallback to the next reviewer"; else fail "no fallback to the next reviewer"; fi
+TANDEM_ROLE=agy TANDEM_REVIEWERS=$'codex\ngemini' run auto; expect_rc "unknown name on a later line -> 1" 1
+env -u HOME TANDEM_ROLE=agy TANDEM_REVIEWERS=codex "$REVIEW" auto > "$T/out" 2> "$T/err"; RC=$?
+expect_rc "TANDEM_REVIEWERS works without HOME" 0
+TANDEM_ROLE=claude TANDEM_REVIEWERS=claude run auto; expect_rc "no reviewer other than yourself -> 2" 2
+case "$ERR" in *"TANDEM_REVIEWERS"*) ok "no-reviewer error names the setting" ;; *) fail "no-reviewer error names the setting" "$ERR" ;; esac
+TANDEM_ROLE=agy TANDEM_REVIEWERS="gemini claude" run auto; expect_rc "unknown name in reviewers -> 1" 1
 TANDEM_ROLE=claude run claude; expect_rc "explicit self-review runs" 0
 case "$ERR" in *"reviewing its own model"*) ok "self-review warns" ;; *) fail "self-review warns" ;; esac
 run gemini; expect_rc "unknown target -> 1" 1

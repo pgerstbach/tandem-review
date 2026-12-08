@@ -4,7 +4,8 @@
 # Usage:
 #   scripts/review.sh <claude|codex|auto> [base-ref]
 #
-#   target    claude | codex | auto   (auto = the agent that is not you)
+#   target    claude | codex | auto   (auto = the first reviewer in
+#             TANDEM_REVIEWERS that is not you)
 #   base-ref  what to diff against (default: HEAD, i.e. only uncommitted
 #             changes). Use e.g. `main` to review everything since the
 #             branch point, committed or not.
@@ -46,7 +47,13 @@
 #   TANDEM_TIMEOUT      seconds before the reviewer and all its child processes
 #                       are killed (default 1200, 0 = none; needs perl, without
 #                       perl there is no limit and a warning)
-#   TANDEM_ROLE         your own role (claude|codex) if auto-detection fails
+#   TANDEM_ROLE         your own role (claude, codex or any other agent's name)
+#                       if auto-detection fails
+#   TANDEM_REVIEWERS    reviewers for auto in order of preference, separated
+#                       by spaces or commas (default: `reviewers=` line in
+#                       ~/.config/tandem-review/settings, else `claude codex`;
+#                       never from .tandem-review). auto takes the first that
+#                       is not you; a missing CLI is an error, not a fallback
 #   TANDEM_LOG_DIR      where rounds are recorded (default <git-dir>/tandem-review)
 #   TANDEM_LOG=0        do not record rounds
 #   TANDEM_CLAUDE_CMD   replace the claude invocation (prompt on stdin,
@@ -77,8 +84,9 @@
 #   6   response has no valid verdict (malformed)
 #   7   reviewer timed out
 #   8   reviewer CLI failed
-#   1   usage error (also: unknown TANDEM_MODE, missing DOCS file, effort
-#       above high without TANDEM_ALLOW_MAX_EFFORT=1), not a git repo,
+#   1   usage error (also: unknown TANDEM_MODE, unknown name in
+#       TANDEM_REVIEWERS, missing DOCS file, effort above high without
+#       TANDEM_ALLOW_MAX_EFFORT=1), not a git repo,
 #       unknown base, nothing to review,
 #       working tree could not be snapshotted, PREV_RESPONSE from a run
 #       without a valid verdict
@@ -163,13 +171,33 @@ installed() {
 
 ROLE=$(detect_role)
 if [ "$TARGET" = "auto" ]; then
-    case "$ROLE" in
-        claude) TARGET=codex ;;
-        codex)  TARGET=claude ;;
-        *)
-            echo "Error: cannot tell whether you are claude or codex — set TANDEM_ROLE or name the target." >&2
-            exit 2 ;;
-    esac
+    if [ "$ROLE" = unknown ]; then
+        echo "Error: cannot tell which agent you are — set TANDEM_ROLE or name the target." >&2
+        exit 2
+    fi
+    # The first reviewer in the list that is not you. Only from the
+    # environment or your own settings: a repository cannot choose where its
+    # working tree is sent.
+    reviewers="${TANDEM_REVIEWERS:-}"
+    settings="${HOME:-}/.config/tandem-review/settings"
+    if [ -z "$reviewers" ] && [ -n "${HOME:-}" ] && [ -r "$settings" ]; then
+        reviewers=$(sed -n 's/^reviewers=//p' "$settings" | tail -n1)
+    fi
+    reviewers="${reviewers:-claude codex}"
+    IFS=', ' read -r -a reviewers <<< "${reviewers//$'\n'/ }"
+    TARGET=
+    for r in ${reviewers[@]+"${reviewers[@]}"}; do
+        [ -n "$r" ] || continue
+        case "$r" in claude|codex) ;; *)
+            echo "Error: unknown reviewer '$r' in TANDEM_REVIEWERS or reviewers= (use claude or codex)." >&2
+            exit 1 ;;
+        esac
+        [ -n "$TARGET" ] || [ "$r" = "$ROLE" ] || TARGET=$r
+    done
+    if [ -z "$TARGET" ]; then
+        echo "Error: no reviewer other than '$ROLE' in TANDEM_REVIEWERS or reviewers= — add one or name the target." >&2
+        exit 2
+    fi
 fi
 if ! installed "$TARGET"; then
     echo "Error: '$(cmd_for "$TARGET")' not found in PATH (target '$TARGET')." >&2

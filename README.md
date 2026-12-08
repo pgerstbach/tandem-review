@@ -221,6 +221,16 @@ All inputs are environment variables; the full list is in the header of
 | `TANDEM_ALLOW_MAX_EFFORT` | — | `1` allows an effort above `high` (refused otherwise) |
 | `TANDEM_CODEX_READ` | `codex_read=` lines in `.tandem-review` | Extra directories a Codex reviewer may read (colon-separated) |
 | `TANDEM_LOG_DIR` / `TANDEM_LOG=0` | `.git/tandem-review` | Where runs are recorded / record only the response |
+| `TANDEM_REVIEWERS` | `reviewers=` in `~/.config/tandem-review/settings`, else `claude codex` | Reviewers for `auto`, in order of preference |
+| `TANDEM_ROLE` | detected | Your own agent's name, for agents other than Claude Code and Codex |
+
+**Choosing the reviewer.** `auto` takes the first reviewer in the list that
+is not the implementer itself: with the default, Claude is reviewed by Codex
+and every other agent by Claude. Set the order once in
+`~/.config/tandem-review/settings`, e.g. `reviewers=codex claude`. The list is
+never read from `.tandem-review`, so a repository cannot choose where your
+code is sent, and a missing reviewer CLI is an error rather than a silent
+switch to the next one. Naming the target (`review.sh codex`) always wins.
 
 Reviewer model or effort, added to the normal call:
 
