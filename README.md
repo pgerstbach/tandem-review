@@ -69,9 +69,10 @@ mkdir -p ~/.claude/skills && ln -s ~/.agents/skills/tandem-review ~/.claude/skil
 ```
 
 Or run `~/.agents/skills/tandem-review/scripts/install.sh` after cloning
-instead of the last line. It asks whether to install for Claude Code and for
-Codex (both default to yes), links what is missing and never replaces an
-existing path. `git pull` in the clone updates every agent.
+instead of the last line. It asks whether to install for Claude Code, and
+for Codex only when the clone is somewhere else (both default to yes). It
+links what is missing and never replaces an existing path. `git pull` in the
+clone updates every agent.
 
 An existing clone elsewhere, linked into both folders as earlier versions of
 this README described, keeps working.
@@ -84,9 +85,19 @@ description. The answer is stored as `attribution=yes` or `attribution=no`
 in `~/.config/tandem-review/settings`; edit that line to change it. The
 line is added only after a clean review, never to commits or issues.
 
-Start a new session afterwards. To uninstall, remove the clone and the
-`~/.claude/skills/tandem-review` link; with a clone elsewhere, remove the
-two links `~/.claude/skills/tandem-review` and `~/.agents/skills/tandem-review`.
+Start a new session afterwards. To uninstall:
+
+```bash
+rm ~/.claude/skills/tandem-review          # the Claude Code link
+rm -rf ~/.agents/skills/tandem-review      # the clone
+```
+
+With a clone elsewhere (the older layout), remove only the two links and
+keep your clone:
+
+```bash
+rm ~/.claude/skills/tandem-review ~/.agents/skills/tandem-review
+```
 
 ## Use
 

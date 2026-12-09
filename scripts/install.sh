@@ -36,7 +36,12 @@ install_link() {
 }
 claude=no codex=no
 choose 'Install for Claude Code? (y/n)' y && claude=yes
-choose 'Install for Codex? (y/n)' y && codex=yes
+# Cloned into ~/.agents/skills: Codex reads the clone itself, nothing to ask.
+if [ "$(cd "$HOME/.agents/skills/tandem-review" 2>/dev/null && pwd -P)" = "$SKILL_DIR" ]; then
+    codex=yes
+else
+    choose 'Install for Codex? (y/n)' y && codex=yes
+fi
 attribution=
 if [ "$claude$codex" != nono ] && ! grep -qs '^attribution=' "$SETTINGS"; then
     # End of input leaves it unrecorded; the agent then asks on first use.

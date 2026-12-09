@@ -504,6 +504,8 @@ cp "$ROOT/scripts/install.sh" "$CLONED/scripts/"
 printf '\n\n\n' | HOME="$CLONED_HOME" "$CLONED/scripts/install.sh" > "$T/install-out" 2>&1
 RC=$?; expect_rc "clone inside ~/.agents/skills installs" 0
 expect_in "clone inside ~/.agents/skills counts as installed" "$T/install-out" "Already installed: $CLONED_HOME/.agents/skills/tandem-review"
+expect_not_in "no Codex question when running from the clone in ~/.agents/skills" "$T/install-out" 'Install for Codex?'
+expect_in "attribution still asked when running from the clone" "$CLONED_HOME/.config/tandem-review/settings" 'attribution=no'
 if [ "$(cd "$CLONED_HOME/.claude/skills/tandem-review" && pwd -P)" = "$(cd "$CLONED" && pwd -P)" ]; then ok "Claude link points to the clone in ~/.agents/skills"; else fail "Claude link points to the clone in ~/.agents/skills"; fi
 BLOCKED_HOME="$T/blocked-home"; mkdir -p "$BLOCKED_HOME/.claude"; chmod 555 "$BLOCKED_HOME/.claude"
 printf '\n\n\n' | HOME="$BLOCKED_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
