@@ -130,9 +130,9 @@ codex_read=~/.pyenv
 By hand, one round:
 
 ```bash
-SUMMARY="Adds div() with tests" FOCUS="edge cases" \
+SUMMARY='Adds div() with tests' FOCUS='edge cases' \
   ~/.agents/skills/tandem-review/scripts/review.sh codex          # uncommitted changes only
-SUMMARY="Adds div() with tests" \
+SUMMARY='Adds div() with tests' \
   ~/.agents/skills/tandem-review/scripts/review.sh codex main     # everything since main
 ```
 
@@ -147,7 +147,7 @@ alternative, and needs no diff when documents are given:
 
 ```bash
 TANDEM_MODE=design DOCS="docs/decisions/0012-x.md" \
-SUMMARY="Goal, constraints, affected projects" \
+SUMMARY='Goal, constraints, affected projects' \
   ~/.agents/skills/tandem-review/scripts/review.sh codex
 ```
 

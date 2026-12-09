@@ -16,11 +16,14 @@ Nothing has to be committed. The script reviews the working tree as it is.
 ## Running one round
 
 ```bash
-SUMMARY="What changed and why, 1-3 sentences" \
-FOCUS="What the reviewer should look at" \
+SUMMARY='What changed and why, 1-3 sentences' \
+FOCUS='What the reviewer should look at' \
 <skill-dir>/scripts/review.sh auto [base-ref]
 ```
 
+- Quote these texts with single quotes: in double quotes the shell expands
+  `$`, `$(( ))` and backticks in them first. Write an apostrophe inside as
+  `'\''`.
 - `auto` picks the first reviewer in the human's list that is not you
   (default `claude codex`: Claude → Codex, everyone else → Claude). Name
   `claude`, `codex` or `vibe` to choose; reviewing with your own model works but
@@ -39,7 +42,7 @@ FOCUS="What the reviewer should look at" \
   retrying 6/7/8. The script refuses a recorded response without one. The
   round number follows from it; set `ROUND=<n>` only with `TANDEM_LOG=0`.
   After the human answered questions, add
-  `HUMAN_ANSWERS="<their answers, verbatim>"`.
+  `HUMAN_ANSWERS='<their answers, verbatim>'`.
 - A Codex reviewer cannot read your home directory. If its tests fail for a
   missing toolchain (e.g. `node`/`python` not found), ask the human whether
   to add the directory as a `codex_read=<dir>` line in `.tandem-review` (or
@@ -154,8 +157,8 @@ the human asking "is our way fundamentally sound?". It needs no diff when
 ```bash
 TANDEM_MODE=design \
 DOCS="docs/decisions/0012-x.md:proposals/x/README.md" \
-SUMMARY="Goal, constraints, what is out of scope, which real projects are affected" \
-FOCUS="The question the human wants answered" \
+SUMMARY='Goal, constraints, what is out of scope, which real projects are affected' \
+FOCUS='The question the human wants answered' \
 <skill-dir>/scripts/review.sh auto [base-ref]
 ```
 

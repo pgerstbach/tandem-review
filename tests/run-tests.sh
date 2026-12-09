@@ -119,6 +119,10 @@ respond '## Verdict\nAPPROVE\n\n## Questions for the human\n- (None of the calle
 run auto; expect_rc "'(None of ...) — please decide' -> 30" 30
 respond '## Verdict\nAPPROVE\n\n## Questions for the human\n- (none).\n- none — all clear\n'
 run auto; expect_rc "'(none).' and 'none — all clear' -> no 30" 0
+respond '## Verdict\nAPPROVE\n\n## Questions for the human\n- Omitted — nothing requires a human decision.\n- (omitted)\n- No questions: all clear\n'
+run auto; expect_rc "'Omitted — ...', '(omitted)', 'No questions: ...' -> no 30" 0
+respond '## Verdict\nAPPROVE\n\n## Questions for the human\n- Omitted the cache: should it stay out?\n'
+run auto; expect_rc "'Omitted ...?' is still a question -> 30" 30
 respond 'no verdict here\n\n## Questions for the human\n- Real question?\n'
 run auto; expect_rc "malformed + question -> 6 (malformed wins)" 6
 

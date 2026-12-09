@@ -755,7 +755,9 @@ case "$VERDICT" in APPROVE|CONCERNS|BLOCK) ;; *) VERDICT="" ;; esac
 # Questions: bullets under "## Questions for the human" up to the next
 # heading of level 1-2 or a horizontal rule. A bullet is a placeholder only
 # if it is nothing but a "none" marker — "none", "(none)", "n/a", "- none —
-# all clear", "<...>". Anything with a question mark, or any other text
+# all clear", "omitted — nothing to decide", "<...>". (The template says
+# "omit this section", and some reviewers echo that instead of omitting it.)
+# Anything with a question mark, or any other text
 # (e.g. "(None of the callers handle null) — is that valid"), counts: when
 # in doubt, ask the human.
 QUESTIONS=$(awk "$FENCE_AWK"'
@@ -774,8 +776,8 @@ QUESTIONS=$(awk "$FENCE_AWK"'
             c = substr(c, 2, length(c) - 2)
             sub(/^[[:space:]]+/, "", c); sub(/[[:space:].!:]+$/, "", c)
         }
-        if (c ~ /^(none|n\/a|na|no|nothing|-|—|no questions?( for the human)?|none at this time|no open questions|not applicable)$/) next
-        if (c ~ /^none[[:space:]]*(—|–|-|:|,|;)/) next
+        if (c ~ /^(none|n\/a|na|no|nothing|omitted|-|—|no questions?( for the human)?|none at this time|no open questions|not applicable)$/) next
+        if (c ~ /^(none|nothing|omitted|n\/a|no questions?( for the human)?)[[:space:]]*(—|–|-|:|,|;)/) next
         n++
     }
     END { print n + 0 }
