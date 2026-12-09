@@ -241,7 +241,9 @@ All inputs are environment variables; the full list is in the header of
 
 **Choosing the reviewer.** `auto` takes the first reviewer in the list that
 is not the implementer itself: with the default, Claude is reviewed by Codex
-and every other agent by Claude. Set the order once in
+and every other agent by Claude. Agents other than Claude Code and Codex are
+not detected: they set `TANDEM_ROLE` or name the target, otherwise `auto`
+exits with 2. Set the order once in
 `~/.config/tandem-review/settings`, e.g. `reviewers=codex claude`. The list is
 never read from `.tandem-review`, so a repository cannot choose where your
 code is sent, and a missing reviewer CLI is an error rather than a silent
