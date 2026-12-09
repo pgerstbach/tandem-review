@@ -1,12 +1,13 @@
 ---
 name: tandem-review
-description: Have the other coding agent (Claude Code or Codex) review your current changes and iterate on its findings autonomously, only involving the human for real decisions or when the loop does not converge. Use when the user asks for a "tandem review" (e.g. "make a tandem review", "tandem-review this"), a review by Claude/Codex, a second opinion from another agent, "let the other agent check this", a cross-agent or peer review, or before declaring a non-trivial change done when the user has asked for agent reviews.
+description: Have the other coding agent (Claude Code, Codex or Mistral Vibe) review your current changes and iterate on its findings autonomously, only involving the human for real decisions or when the loop does not converge. Use when the user asks for a "tandem review" (e.g. "make a tandem review", "tandem-review this"), a review by Claude/Codex, a second opinion from another agent, "let the other agent check this", a cross-agent or peer review, or before declaring a non-trivial change done when the user has asked for agent reviews.
 ---
 
 # Tandem review
 
 You are the **implementer**. You made a change; another agent reviews it live
-in this repository, can read any file and run the configured test command.
+in this repository, can read any file and run the configured test command
+(for a Vibe reviewer the script runs it and passes on the result).
 You fix what is right, reject what is wrong with a reason, and repeat until
 the review is clean — without bothering the human unless it is needed.
 
@@ -22,7 +23,7 @@ FOCUS="What the reviewer should look at" \
 
 - `auto` picks the first reviewer in the human's list that is not you
   (default `claude codex`: Claude → Codex, everyone else → Claude). Name
-  `claude` or `codex` to choose; reviewing with your own model works but
+  `claude`, `codex` or `vibe` to choose; reviewing with your own model works but
   says so in a warning, and you must tell the human. Do not change the list
   (`TANDEM_REVIEWERS`, `reviewers=` in `~/.config/tandem-review/settings`)
   unless the human asked.

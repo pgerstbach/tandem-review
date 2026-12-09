@@ -4,7 +4,8 @@ Let **Claude Code** and **Codex** review each other's work. The agent that
 made a change asks the other one for a review, fixes what is right, rejects
 what is wrong with a reason, and repeats until the review is clean. You are
 only asked when the reviewer has a question that needs a human decision, or
-when the two agents do not converge.
+when the two agents do not converge. Mistral Vibe works as an experimental
+third reviewer.
 
 It is a skill for both CLIs plus one shell script. No server, no
 dependencies beyond `bash`, `git` and `perl`.
@@ -49,13 +50,16 @@ CONCERNS
 ## Requirements
 
 - macOS or Linux, `bash` ≥ 3.2, `git`, `perl` (for the time limit)
-- **Both CLIs installed and logged in.** The desktop apps are not enough;
+- **The CLIs you use installed and logged in.** The desktop apps are not enough;
   they do not put `claude` or `codex` in your PATH:
 
   ```bash
   curl -fsSL https://claude.ai/install.sh | bash && claude   # log in once
   brew install --cask codex && codex login && codex login status
   ```
+
+  For Vibe, install the [Vibe CLI](https://docs.mistral.ai/vibe/code/cli/install-setup)
+  and sign in.
 
 - Every review round uses the reviewer's subscription quota or API credits.
 
@@ -151,7 +155,8 @@ SUMMARY="Goal, constraints, affected projects" \
 
 The reviewer runs **live in your working directory** with the permissions
 below, and everything it reads is sent to its vendor's API: Anthropic for a
-Claude reviewer, OpenAI for a Codex reviewer. The same is already true for
+Claude reviewer, OpenAI for a Codex reviewer, Mistral (or the provider set
+in your Vibe config) for a Vibe reviewer. The same is already true for
 the agent you work with; the review adds the other vendor.
 
 | | Claude reviewer | Codex reviewer |
@@ -162,17 +167,33 @@ the agent you work with; the review adds the other vendor.
 | Network | the test command is not sandboxed; the reviewer has no network tools | blocked by the sandbox |
 | MCP servers, user config | not loaded (`--strict-mcp-config`, `--restricted`) | not loaded (`--ignore-user-config`) |
 
+**Vibe reviewer (experimental).** Vibe's shell allowlist matches command
+prefixes, not exact commands, so the Vibe reviewer gets no shell: the diff
+is in its prompt, and the script runs the test command itself, with
+`TANDEM_TIMEOUT` as its limit, and passes on the exit code and the last 200
+lines. Vibe runs headless with `--enabled-tools read_file`, with MCP,
+connectors and subagents off and access outside the working directory
+denied. This is Vibe's own approval layer, not an OS sandbox, and Vibe still
+reads your Vibe config; it is not equivalent to the Codex permission profile.
+In a real run with Vibe 3.1.2 a shell call was denied and a file read
+worked. A large diff may exceed the model's context. A test command that
+writes files not covered by `.gitignore` makes every Vibe round report
+`changed=yes`.
+
 Consequences:
 
 - **The test command runs project code** — and comes from `.tandem-review`
   in the working tree, so a change can alter it. That edit shows up in the
-  reviewed diff.
-- Both reviewers can read secrets inside the repository, such as `.env`.
+  reviewed diff only when `.tandem-review` is committed or not ignored; an
+  ignored one (`.git/info/exclude`) is read all the same. For a Vibe
+  reviewer the script runs the command with your permissions before Vibe
+  starts.
+- Every reviewer can read secrets inside the repository, such as `.env`.
 - The Claude reviewer itself is confined to the repository, but the test
   command it runs is not sandboxed. The Codex reviewer's commands, including
   the test command, run in a Codex permission profile; it was verified with
   `codex exec` on macOS and with the Codex sandbox on Linux.
-- This design assumes you trust both agents and the project equally. It does
+- This design assumes you trust the agents and the project equally. It does
   not isolate the review from your working tree.
 
 Repository content is treated as data: the reviewer is told not to follow
@@ -188,7 +209,9 @@ following it. That is a mitigation, not a guarantee.
 2. It starts the other agent's CLI headless in the working directory, with
    the prompt on stdin: review instructions, `git diff <base> <snapshot>`
    as the exact command to run, your summary and focus, the previous
-   round's review, and your answers to earlier questions.
+   round's review, and your answers to earlier questions. A Vibe reviewer
+   gets the diff itself instead, and the result of the test command, which
+   the script runs first.
 3. The response must follow a fixed format. The verdict becomes the exit
    code:
 
@@ -206,7 +229,8 @@ following it. That is a mitigation, not a guarantee.
    the working tree changed during the review (`unknown` if it could not
    check). A changed tree needs another review before the loop may finish.
 5. Every run is recorded in its own directory under `.git/tandem-review/`:
-   prompt, diff, response, full CLI output, and metadata (snapshot hashes,
+   prompt, diff, response, full CLI output, the test output of a Vibe
+   round, and metadata (snapshot hashes,
    exit codes, duration). `TANDEM_LOG=0` keeps only the response.
 6. On a timeout the reviewer and all its child processes are terminated
    before the script returns.
@@ -226,12 +250,12 @@ All inputs are environment variables; the full list is in the header of
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `TEST_CMD` | `test_cmd=` in `.tandem-review` (code mode) | Test command the reviewer may run |
+| `TEST_CMD` | `test_cmd=` in `.tandem-review` (code mode) | Test command the reviewer may run (for Vibe, the script runs it) |
 | `TESTS_RUN` | — | Tests the implementer ran, shown to the reviewer as reported |
 | `TANDEM_MODE` | `code` | `design` for a second opinion on an approach |
 | `DOCS` | — | Files in the repository the reviewer reads first (colon-separated) |
 | `TANDEM_MAX_ROUNDS` | `3` (design: `2`) | Rounds before escalating to you |
-| `TANDEM_TIMEOUT` | `1200` | Seconds per review (`0` = no limit) |
+| `TANDEM_TIMEOUT` | `1200` | Seconds per review, and separately for the test a Vibe round runs (`0` = no limit) |
 | `TANDEM_CLAUDE_ARGS` / `TANDEM_CODEX_ARGS` | — | Extra reviewer arguments, e.g. model and effort |
 | `TANDEM_ALLOW_MAX_EFFORT` | — | `1` allows an effort above `high` (refused otherwise) |
 | `TANDEM_CODEX_READ` | `codex_read=` lines in `.tandem-review` | Extra directories a Codex reviewer may read (colon-separated) |
@@ -321,12 +345,10 @@ Tested with Claude Code 2.1.318 and Codex 0.166 on macOS and Linux:
 The CLIs change quickly. If a reviewer call breaks after an update, run the
 script by hand and check `cli.log` in the recorded run.
 
-**Experimental: Mistral Vibe.** Support for
-[Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/install-setup) as a
-third agent (reviewer and implementer), plus an interactive installer, is on
-the [`vibe-reviewer`](https://github.com/pgerstbach/tandem-review/tree/vibe-reviewer)
-branch and not yet in `main`. To try it, run `git switch vibe-reviewer` in
-your clone; its README describes the limits of the Vibe reviewer.
+Mistral Vibe (experimental) was tested with Vibe 3.1.2 on macOS: fake-CLI
+tests for its call and prompt, and a real review round (see above for its
+limits). Vibe as the implementer, using the skill itself, is not tested; it
+would set `TANDEM_ROLE=vibe`.
 
 ## Development
 
