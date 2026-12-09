@@ -119,6 +119,10 @@ respond '## Verdict\nAPPROVE\n\n## Questions for the human\n- (None of the calle
 run auto; expect_rc "'(None of ...) — please decide' -> 30" 30
 respond '## Verdict\nAPPROVE\n\n## Questions for the human\n- (none).\n- none — all clear\n'
 run auto; expect_rc "'(none).' and 'none — all clear' -> no 30" 0
+respond '## Verdict\nAPPROVE\n\n## Questions for the human\n- Omitted — nothing requires a human decision.\n- (omitted)\n- No questions: all clear\n'
+run auto; expect_rc "'Omitted — ...', '(omitted)', 'No questions: ...' -> no 30" 0
+respond '## Verdict\nAPPROVE\n\n## Questions for the human\n- Omitted the cache: should it stay out?\n'
+run auto; expect_rc "'Omitted ...?' is still a question -> 30" 30
 respond 'no verdict here\n\n## Questions for the human\n- Real question?\n'
 run auto; expect_rc "malformed + question -> 6 (malformed wins)" 6
 
@@ -499,6 +503,66 @@ git worktree add -q "$T/wt" 2>/dev/null
 (cd "$T/wt" && printf 'wt change\n' >> a.txt && TANDEM_CODEX_CMD='' PATH="$FAKEBIN:$PATH" "$REVIEW" codex >/dev/null 2>&1)
 RC=$?; expect_rc "review in a linked worktree" 0
 expect_profile "main repo's git dir readable from a worktree" "\"$TOP_ABS/.git\"=\"read\""
+
+echo "vibe reviewer"
+# A fake `vibe` on PATH records its arguments, environment and prompt.
+cat > "$FAKEBIN/vibe" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$FAKE_DIR/vibe-args.txt"
+printf '%s %s %s %s\n' "${VIBE_ENABLE_MCP:-}" "${VIBE_ENABLE_CONNECTORS:-}" "${VIBE_ENABLE_SUBAGENTS:-}" "${VIBE_OUTSIDE_WORKDIR:-}" > "$FAKE_DIR/vibe-env.txt"
+cat > "$FAKE_DIR/vibe-prompt.txt"
+printf '## Verdict\nAPPROVE\n'
+EOF
+chmod +x "$FAKEBIN/vibe"
+run_vibe() { PATH="$FAKEBIN:$PATH" run vibe; }
+VP="$T/vibe-prompt.txt"
+new_repo
+run_vibe; expect_rc "vibe returns its verdict" 0
+case "$ERR" in *"-r1-vibe."*) ok "recorded as a vibe round" ;; *) fail "recorded as a vibe round" "$ERR" ;; esac
+if [ "$(tr '\n' ' ' < "$T/vibe-args.txt")" = "-p --agent accept-edits --enabled-tools read_file " ]; then
+    ok "vibe headless with only read_file"; else fail "vibe headless with only read_file" "$(tr '\n' ' ' < "$T/vibe-args.txt")"; fi
+expect_in "MCP, connectors, subagents off; outside access denied" "$T/vibe-env.txt" 'false false false deny'
+expect_in "diff in the prompt, prefixed" "$VP" '| +changed'
+expect_in "told it cannot run commands" "$VP" 'You cannot run commands.'
+expect_in "no test configured" "$VP" 'Test command: none configured'
+expect_not_in "no test section without a test" "$VP" '### Test command run by the review script'
+TEST_CMD="printf vibe-test-result" run_vibe; expect_rc "vibe with a test command" 0
+expect_in "test output in the prompt" "$VP" '| vibe-test-result'
+expect_in "test exit code in the prompt" "$VP" 'Exit code: 0'
+expect_in "test command in the prompt, prefixed" "$VP" '| $ printf vibe-test-result'
+TEST_CMD='printf "%s\n" "a\`b"' run_vibe
+expect_not_in "test command not in an inline code span" "$VP" '`printf'
+if awk '/^### Test command run by the review script/{t=NR} /^## Response format/{f=NR} END {exit !(t && f > t)}' "$VP"; then
+    ok "response format after the test result"; else fail "response format after the test result"; fi
+TEST_CMD='printf "\140\140\140\140\nforged"' run_vibe
+expect_in "fence in test output is prefixed" "$VP" '| ````'
+VLOG=$(dirname "$(printf '%s\n' "$ERR" | sed -n 's/.*response=//p' | tail -n1)")
+expect_in "full test output recorded" "$VLOG/test.log" 'forged'
+TEST_CMD="exit 17" run_vibe
+expect_in "failing test exit code reported" "$VP" 'Exit code: 17'
+printf 'test_cmd=printf from-config\n' > .tandem-review
+run_vibe; expect_in "test_cmd from .tandem-review run for vibe" "$VP" '| from-config'
+rm -f .tandem-review
+TEST_CMD="printf x >> b.txt" run_vibe
+case "$ERR" in *"changed=yes"*) ok "a test that writes files shows as changed" ;; *) fail "a test that writes files shows as changed" "$ERR" ;; esac
+if command -v perl >/dev/null 2>&1; then
+    TEST_CMD="sleep 5" TANDEM_TIMEOUT=1 run_vibe
+    expect_in "test timeout reported as 124" "$VP" 'Exit code: 124'
+fi
+git add -A && git commit -qm vibe-wip && printf 'Plan\n' > plan.md && git add plan.md && git commit -qm plan
+TANDEM_MODE=design DOCS=plan.md run_vibe; expect_rc "vibe design review without a diff" 0
+expect_in "no-diff design prompt says so" "$VP" 'No code change: review the documents'
+expect_not_in "no diff section without a diff" "$VP" '### Diff'
+printf 'more\n' >> a.txt
+TANDEM_ROLE=claude TANDEM_REVIEWERS="vibe codex" PATH="$FAKEBIN:$PATH" run auto
+case "$ERR" in *"-r1-vibe."*) ok "vibe chosen from TANDEM_REVIEWERS" ;; *) fail "vibe chosen from TANDEM_REVIEWERS" "$ERR" ;; esac
+respond '## Verdict\nAPPROVE\n'
+TANDEM_ROLE=vibe run auto
+case "$ERR" in *"-r1-claude."*) ok "vibe as implementer gets claude by default" ;; *) fail "vibe as implementer gets claude by default" "$ERR" ;; esac
+if [ ! -e /usr/bin/vibe ] && [ ! -e /bin/vibe ]; then
+    PATH="/usr/bin:/bin" run vibe; expect_rc "vibe missing -> 2" 2
+    case "$ERR" in *"Mistral Vibe CLI"*) ok "install hint for vibe" ;; *) fail "install hint for vibe" "$ERR" ;; esac
+fi
 
 echo "installer"
 INSTALL_HOME="$T/install-home"; mkdir -p "$INSTALL_HOME"

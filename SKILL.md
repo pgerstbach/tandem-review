@@ -1,12 +1,13 @@
 ---
 name: tandem-review
-description: Have the other coding agent (Claude Code or Codex) review your current changes and iterate on its findings autonomously, only involving the human for real decisions or when the loop does not converge. Use when the user asks for a "tandem review" (e.g. "make a tandem review", "tandem-review this"), a review by Claude/Codex, a second opinion from another agent, "let the other agent check this", a cross-agent or peer review, or before declaring a non-trivial change done when the user has asked for agent reviews.
+description: Have the other coding agent (Claude Code, Codex or Mistral Vibe) review your current changes and iterate on its findings autonomously, only involving the human for real decisions or when the loop does not converge. Use when the user asks for a "tandem review" (e.g. "make a tandem review", "tandem-review this"), a review by Claude/Codex, a second opinion from another agent, "let the other agent check this", a cross-agent or peer review, or before declaring a non-trivial change done when the user has asked for agent reviews.
 ---
 
 # Tandem review
 
 You are the **implementer**. You made a change; another agent reviews it live
-in this repository, can read any file and run the configured test command.
+in this repository, can read any file and run the configured test command
+(for a Vibe reviewer the script runs it and passes on the result).
 You fix what is right, reject what is wrong with a reason, and repeat until
 the review is clean — without bothering the human unless it is needed.
 
@@ -15,14 +16,17 @@ Nothing has to be committed. The script reviews the working tree as it is.
 ## Running one round
 
 ```bash
-SUMMARY="What changed and why, 1-3 sentences" \
-FOCUS="What the reviewer should look at" \
+SUMMARY='What changed and why, 1-3 sentences' \
+FOCUS='What the reviewer should look at' \
 <skill-dir>/scripts/review.sh auto [base-ref]
 ```
 
+- Quote these texts with single quotes: in double quotes the shell expands
+  `$`, `$(( ))` and backticks in them first. Write an apostrophe inside as
+  `'\''`.
 - `auto` picks the first reviewer in the human's list that is not you
   (default `claude codex`: Claude → Codex, everyone else → Claude). Name
-  `claude` or `codex` to choose; reviewing with your own model works but
+  `claude`, `codex` or `vibe` to choose; reviewing with your own model works but
   says so in a warning, and you must tell the human. Do not change the list
   (`TANDEM_REVIEWERS`, `reviewers=` in `~/.config/tandem-review/settings`)
   unless the human asked.
@@ -38,7 +42,7 @@ FOCUS="What the reviewer should look at" \
   retrying 6/7/8. The script refuses a recorded response without one. The
   round number follows from it; set `ROUND=<n>` only with `TANDEM_LOG=0`.
   After the human answered questions, add
-  `HUMAN_ANSWERS="<their answers, verbatim>"`.
+  `HUMAN_ANSWERS='<their answers, verbatim>'`.
 - A Codex reviewer cannot read your home directory. If its tests fail for a
   missing toolchain (e.g. `node`/`python` not found), ask the human whether
   to add the directory as a `codex_read=<dir>` line in `.tandem-review` (or
@@ -153,8 +157,8 @@ the human asking "is our way fundamentally sound?". It needs no diff when
 ```bash
 TANDEM_MODE=design \
 DOCS="docs/decisions/0012-x.md:proposals/x/README.md" \
-SUMMARY="Goal, constraints, what is out of scope, which real projects are affected" \
-FOCUS="The question the human wants answered" \
+SUMMARY='Goal, constraints, what is out of scope, which real projects are affected' \
+FOCUS='The question the human wants answered' \
 <skill-dir>/scripts/review.sh auto [base-ref]
 ```
 
