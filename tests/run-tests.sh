@@ -445,7 +445,7 @@ chmod +x "$FAKEBIN/codex"
 run_codex() { TANDEM_CODEX_CMD='' PATH="$FAKEBIN:$PATH" run codex; }
 profile() { sed -n 's/^permissions\.tandem_reviewer\.filesystem=//p' "$T/codex-args.txt"; }
 expect_profile() { # <name> <fixed string>
-    if profile | grep -qF -- "$2"; then ok "$1"; else fail "$1" "'$2' not in $(profile)"; fi
+    if grep -qF -- "$2" < <(profile); then ok "$1"; else fail "$1" "'$2' not in $(profile)"; fi
 }
 
 new_repo
@@ -460,13 +460,13 @@ expect_profile ":minimal readable" '":minimal"="read"'
 expect_profile "repo writable" "\"$TOP_ABS\"=\"write\""
 expect_profile "/tmp denied" '"/tmp"="deny"'
 RTMP=$(sed -n 's/^TMPDIR=//p' "$T/codex-env.txt")
-if [ -n "$RTMP" ] && [ "$RTMP" != /tmp ] && profile | grep -qF "$(cd "$(dirname "$RTMP")" && pwd -P)/$(basename "$RTMP")\"=\"write\""; then
+if [ -n "$RTMP" ] && [ "$RTMP" != /tmp ] && grep -qF "$(cd "$(dirname "$RTMP")" && pwd -P)/$(basename "$RTMP")\"=\"write\"" < <(profile); then
     ok "private TMPDIR, writable"; else fail "private TMPDIR, writable" "TMPDIR=$RTMP; $(profile)"; fi
 if [ -n "$RTMP" ] && [ ! -e "$RTMP" ]; then ok "private TMPDIR removed afterwards"; else fail "private TMPDIR removed afterwards" "$RTMP"; fi
 expect_in "GIT_CONFIG_GLOBAL=/dev/null" "$T/codex-env.txt" "GIT_CONFIG_GLOBAL=/dev/null"
 CMC=$(sed -n 's/^CLANG_MODULE_CACHE_PATH=//p' "$T/codex-env.txt")
 case "$CMC" in "$RTMP"/*) ok "clang module cache inside the private TMPDIR" ;; *) fail "clang module cache inside the private TMPDIR" "CLANG_MODULE_CACHE_PATH=$CMC TMPDIR=$RTMP" ;; esac
-if profile | grep -qF "$HOME\""; then fail "home directory not in profile"; else ok "home directory not in profile"; fi
+if grep -qF "$HOME\"" < <(profile); then fail "home directory not in profile"; else ok "home directory not in profile"; fi
 
 for bad in "-s danger-full-access" "--sandbox=workspace-write" "-c sandbox_mode=danger-full-access" \
            "-c default_permissions=x" "--dangerously-bypass-approvals-and-sandbox" "--full-auto"; do
@@ -490,7 +490,7 @@ printf 'test_cmd=./t.sh\ncodex_read=~/.nvm\ncodex_read=%s/missing\n' "$T" > .tan
 HOME="$T/home" run_codex
 expect_profile "codex_read with ~/ from .tandem-review" "\"$TR/home/.nvm\"=\"read\""
 case "$ERR" in *"codex_read path"*"missing"*"skipped"*) ok "missing codex_read path warned and skipped" ;; *) fail "missing codex_read path warned and skipped" "$ERR" ;; esac
-if profile | grep -qF "/missing\""; then fail "missing path not in profile"; else ok "missing path not in profile"; fi
+if grep -qF "/missing\"" < <(profile); then fail "missing path not in profile"; else ok "missing path not in profile"; fi
 rm -f .tandem-review
 
 # A linked worktree keeps its git directory in the main repository.
@@ -505,31 +505,32 @@ INSTALL_HOME="$T/install-home"; mkdir -p "$INSTALL_HOME"
 printf 'n\nn\n' | HOME="$INSTALL_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
 RC=$?; expect_rc "declining both installs nothing" 0
 if [ ! -e "$INSTALL_HOME/.claude/skills/tandem-review" ] && [ ! -e "$INSTALL_HOME/.agents/skills/tandem-review" ]; then ok "nothing installed when declined"; else fail "nothing installed when declined"; fi
-if [ ! -e "$INSTALL_HOME/.config/tandem-review/settings" ]; then ok "no attribution asked when nothing installed"; else fail "no attribution asked when nothing installed"; fi
 printf '\n\n\n' | HOME="$INSTALL_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
 RC=$?; expect_rc "default installation succeeds" 0
 if [ -L "$INSTALL_HOME/.claude/skills/tandem-review" ] && [ -L "$INSTALL_HOME/.agents/skills/tandem-review" ]; then ok "default installs Claude and Codex"; else fail "default installs Claude and Codex"; fi
-expect_in "attribution defaults to no" "$INSTALL_HOME/.config/tandem-review/settings" 'attribution=no'
+expect_not_in "no attribution question" "$T/install-out" 'Reviewed with tandem-review'
+if [ ! -e "$INSTALL_HOME/.config/tandem-review/settings" ]; then ok "installer writes no settings"; else fail "installer writes no settings"; fi
 printf '\n\n' | HOME="$INSTALL_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
 RC=$?; expect_rc "installer is idempotent" 0
 expect_in "installer reports existing link" "$T/install-out" 'Already installed:'
-expect_not_in "attribution not asked again" "$T/install-out" 'Reviewed with tandem-review'
-if [ "$(grep -c '^attribution=' "$INSTALL_HOME/.config/tandem-review/settings")" = 1 ]; then ok "attribution recorded once"; else fail "attribution recorded once"; fi
 EOF_HOME="$T/eof-home"; mkdir -p "$EOF_HOME"
-printf '\n\n' | HOME="$EOF_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
-RC=$?; expect_rc "two answers then EOF still installs" 0
-if [ -L "$EOF_HOME/.claude/skills/tandem-review" ] && [ ! -e "$EOF_HOME/.config/tandem-review/settings" ]; then ok "EOF at attribution records nothing"; else fail "EOF at attribution records nothing"; fi
-OPTIN_HOME="$T/optin-home"; mkdir -p "$OPTIN_HOME"
-printf 'y\nn\ny\n' | HOME="$OPTIN_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
-RC=$?; expect_rc "opt-in installation succeeds" 0
-expect_in "attribution opt-in recorded" "$OPTIN_HOME/.config/tandem-review/settings" 'attribution=yes'
-NONL_HOME="$T/nonl-home"; mkdir -p "$NONL_HOME/.config/tandem-review"; printf 'other=1' > "$NONL_HOME/.config/tandem-review/settings"
-printf 'y\nn\ny\n' | HOME="$NONL_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
-if grep -qx 'attribution=yes' "$NONL_HOME/.config/tandem-review/settings"; then ok "attribution on its own line after a file without newline"; else fail "attribution on its own line after a file without newline"; fi
+printf '\n' | HOME="$EOF_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+RC=$?; expect_rc "end of input before the last question cancels" 1
+if [ ! -e "$EOF_HOME/.claude/skills/tandem-review" ]; then ok "nothing installed after cancel"; else fail "nothing installed after cancel"; fi
+KEEP_HOME="$T/keep-home"; mkdir -p "$KEEP_HOME/.config/tandem-review"; printf 'other=1' > "$KEEP_HOME/.config/tandem-review/settings"
+printf '\n\n' | HOME="$KEEP_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
+if [ "$(cat "$KEEP_HOME/.config/tandem-review/settings")" = 'other=1' ]; then ok "existing settings left untouched"; else fail "existing settings left untouched"; fi
 COLLISION_HOME="$T/collision-home"; mkdir -p "$COLLISION_HOME/.claude/skills/tandem-review"
 printf '\n\n\n' | HOME="$COLLISION_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
 RC=$?; expect_rc "installer refuses collision" 1
 expect_in "installer reports collision" "$T/install-out" 'Not replacing existing path:'
+CLONED_HOME="$T/cloned-home"; CLONED="$CLONED_HOME/.agents/skills/tandem-review"; mkdir -p "$CLONED/scripts"
+cp "$ROOT/scripts/install.sh" "$CLONED/scripts/"
+printf '\n\n\n' | HOME="$CLONED_HOME" "$CLONED/scripts/install.sh" > "$T/install-out" 2>&1
+RC=$?; expect_rc "clone inside ~/.agents/skills installs" 0
+expect_in "clone inside ~/.agents/skills counts as installed" "$T/install-out" "Already installed: $CLONED_HOME/.agents/skills/tandem-review"
+expect_not_in "no Codex question when running from the clone in ~/.agents/skills" "$T/install-out" 'Install for Codex?'
+if [ "$(cd "$CLONED_HOME/.claude/skills/tandem-review" && pwd -P)" = "$(cd "$CLONED" && pwd -P)" ]; then ok "Claude link points to the clone in ~/.agents/skills"; else fail "Claude link points to the clone in ~/.agents/skills"; fi
 BLOCKED_HOME="$T/blocked-home"; mkdir -p "$BLOCKED_HOME/.claude"; chmod 555 "$BLOCKED_HOME/.claude"
 printf '\n\n\n' | HOME="$BLOCKED_HOME" "$ROOT/scripts/install.sh" > "$T/install-out" 2>&1
 RC=$?; expect_rc "unwritable target directory -> failure" 1
