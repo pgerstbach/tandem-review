@@ -4,8 +4,8 @@ Let **Claude Code** and **Codex** review each other's work. The agent that
 made a change asks the other one for a review, fixes what is right, rejects
 what is wrong with a reason, and repeats until the review is clean. You are
 only asked when the reviewer has a question that needs a human decision, or
-when the two agents do not converge. Mistral Vibe works as an experimental
-third reviewer.
+when the two agents do not converge. Mistral Vibe and Google's Antigravity
+CLI (agy) work as experimental reviewers.
 
 It is a skill for both CLIs plus one shell script. No server, no
 dependencies beyond `bash`, `git` and `perl`.
@@ -59,7 +59,9 @@ CONCERNS
   ```
 
   For Vibe, install the [Vibe CLI](https://docs.mistral.ai/vibe/code/cli/install-setup)
-  and sign in.
+  and sign in. For agy, install the [Antigravity CLI](https://antigravity.google/docs/cli/reference)
+  and sign in; it also needs perl's JSON::PP (part of perl on macOS and most
+  Linux distributions).
 
 - Every review round uses the reviewer's subscription quota or API credits.
 
@@ -153,10 +155,11 @@ SUMMARY='Goal, constraints, affected projects' \
 
 ## Where your code goes — read this first
 
-The reviewer runs **live in your working directory** with the permissions
-below, and everything it reads is sent to its vendor's API: Anthropic for a
+The reviewer runs **live in your working directory** (agy: in an empty
+directory, reading the repository by path) with the permissions below, and everything it reads is sent to its vendor's API: Anthropic for a
 Claude reviewer, OpenAI for a Codex reviewer, Mistral (or the provider set
-in your Vibe config) for a Vibe reviewer. The same is already true for
+in your Vibe config) for a Vibe reviewer, Google for an agy reviewer. The
+same is already true for
 the agent you work with; the review adds the other vendor.
 
 | | Claude reviewer | Codex reviewer |
@@ -180,14 +183,29 @@ worked. A large diff may exceed the model's context. A test command that
 writes files not covered by `.gitignore` makes every Vibe round report
 `changed=yes`.
 
+**agy reviewer (experimental).** agy's command rules match prefixes too, so
+the agy reviewer also gets no shell and receives the diff and the test
+result in its prompt, as above. agy runs the hooks, MCP servers and plugins
+in its workspace's `.agents/` folder, even in a folder you never trusted
+(checked with agy 1.5.26). So the script starts agy in an empty directory,
+lets it read the repository only through a `read_file` allow rule, and
+denies every command, file write, URL and MCP call with deny rules passed
+in `--settings` (not saved to your settings). A read outside the repository
+needs an approval that headless agy cannot get: agy denies it and ends the
+turn, and the round fails with exit 8. This is agy's own approval layer,
+not an OS sandbox, and agy still reads your agy config, including your
+global hooks. In real runs with agy 1.5.26 a command, a write and a fetch
+were denied, a planted repository hook did not run, and reads inside the
+repository worked.
+
 Consequences:
 
 - **The test command runs project code** — and comes from `.tandem-review`
   in the working tree, so a change can alter it. That edit shows up in the
   reviewed diff only when `.tandem-review` is committed or not ignored; an
-  ignored one (`.git/info/exclude`) is read all the same. For a Vibe
-  reviewer the script runs the command with your permissions before Vibe
-  starts.
+  ignored one (`.git/info/exclude`) is read all the same. For a Vibe or
+  agy reviewer the script runs the command with your permissions before
+  the reviewer starts.
 - Every reviewer can read secrets inside the repository, such as `.env`.
 - The Claude reviewer itself is confined to the repository, but the test
   command it runs is not sandboxed. The Codex reviewer's commands, including
@@ -206,11 +224,12 @@ following it. That is a mitigation, not a guarantee.
 1. `scripts/review.sh` snapshots the working tree — tracked changes plus
    untracked, non-ignored files — as a git tree object through a throwaway
    index. Your index, branches and files are not touched.
-2. It starts the other agent's CLI headless in the working directory, with
+2. It starts the other agent's CLI headless in the working directory (agy
+   in an empty directory outside it), with
    the prompt on stdin: review instructions, `git diff <base> <snapshot>`
    as the exact command to run, your summary and focus, the previous
-   round's review, and your answers to earlier questions. A Vibe reviewer
-   gets the diff itself instead, and the result of the test command, which
+   round's review, and your answers to earlier questions. A Vibe or agy
+   reviewer gets the diff itself instead, and the result of the test command, which
    the script runs first.
 3. The response must follow a fixed format. The verdict becomes the exit
    code:
@@ -229,8 +248,8 @@ following it. That is a mitigation, not a guarantee.
    the working tree changed during the review (`unknown` if it could not
    check). A changed tree needs another review before the loop may finish.
 5. Every run is recorded in its own directory under `.git/tandem-review/`:
-   prompt, diff, response, full CLI output, the test output of a Vibe
-   round, and metadata (snapshot hashes,
+   prompt, diff, response, full CLI output, the test output of a Vibe or
+   agy round, agy's event stream, and metadata (snapshot hashes,
    exit codes, duration). `TANDEM_LOG=0` keeps only the response.
 6. On a timeout the reviewer and all its child processes are terminated
    before the script returns.
@@ -250,12 +269,12 @@ All inputs are environment variables; the full list is in the header of
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `TEST_CMD` | `test_cmd=` in `.tandem-review` (code mode) | Test command the reviewer may run (for Vibe, the script runs it) |
+| `TEST_CMD` | `test_cmd=` in `.tandem-review` (code mode) | Test command the reviewer may run (for Vibe and agy, the script runs it) |
 | `TESTS_RUN` | — | Tests the implementer ran, shown to the reviewer as reported |
 | `TANDEM_MODE` | `code` | `design` for a second opinion on an approach |
 | `DOCS` | — | Files in the repository the reviewer reads first (colon-separated) |
 | `TANDEM_MAX_ROUNDS` | `3` (design: `2`) | Rounds before escalating to you |
-| `TANDEM_TIMEOUT` | `1200` | Seconds per review, and separately for the test a Vibe round runs (`0` = no limit) |
+| `TANDEM_TIMEOUT` | `1200` | Seconds per review, and separately for the test a Vibe or agy round runs (`0` = no limit) |
 | `TANDEM_CLAUDE_ARGS` / `TANDEM_CODEX_ARGS` | — | Extra reviewer arguments, e.g. model and effort |
 | `TANDEM_ALLOW_MAX_EFFORT` | — | `1` allows an effort above `high` (refused otherwise) |
 | `TANDEM_CODEX_READ` | `codex_read=` lines in `.tandem-review` | Extra directories a Codex reviewer may read (colon-separated) |
@@ -350,6 +369,12 @@ tests for its call and prompt, and a real review round (see above for its
 limits). Vibe as the implementer was tested by hand: it followed the skill,
 called `review.sh claude` and ended the loop with Claude's `APPROVE`. Vibe
 also finds the skill with only the `~/.agents/skills` link.
+
+agy (experimental) was tested with agy 1.5.26 on macOS: fake-CLI tests for
+its call, prompt and JSON handling, real runs of its permission rules, and
+two real review rounds (a normal change, and one with a planted hook and
+prompt injection, which agy reported as a security finding). agy as the
+implementer is not tested; it would set `TANDEM_ROLE=agy`.
 
 ## Development
 
