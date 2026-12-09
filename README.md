@@ -66,7 +66,7 @@ CONCERNS
 ## Install
 
 ```bash
-# Codex reads ~/.agents/skills directly
+# Codex and Vibe read ~/.agents/skills directly
 git clone https://github.com/pgerstbach/tandem-review ~/.agents/skills/tandem-review
 # Claude Code
 mkdir -p ~/.claude/skills && ln -s ~/.agents/skills/tandem-review ~/.claude/skills/tandem-review
@@ -347,8 +347,9 @@ script by hand and check `cli.log` in the recorded run.
 
 Mistral Vibe (experimental) was tested with Vibe 3.1.2 on macOS: fake-CLI
 tests for its call and prompt, and a real review round (see above for its
-limits). Vibe as the implementer, using the skill itself, is not tested; it
-would set `TANDEM_ROLE=vibe`.
+limits). Vibe as the implementer was tested by hand: it followed the skill,
+called `review.sh claude` and ended the loop with Claude's `APPROVE`. Vibe
+also finds the skill with only the `~/.agents/skills` link.
 
 ## Development
 

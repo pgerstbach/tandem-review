@@ -54,7 +54,7 @@ Expect a valid verdict and `-vibe.` in the response path.
 
 ## 5. Vibe as the implementer (the human drives this)
 Ask the human to:
-1. Start `vibe` in "$W/repo" and ask "Which skills do you have?". Record whether tandem-review is listed (from ~/.agents/skills; not verified yet).
+1. Start `vibe` in "$W/repo" and ask "Which skills do you have?". Record whether tandem-review is listed. The install puts it only in ~/.agents/skills; if ~/.vibe/skills/tandem-review also exists, say so, since the run then does not show that ~/.agents/skills is enough.
 2. Ask Vibe: "Add mul() to calc.sh, then make a tandem review." Approve the review.sh call when Vibe asks.
 3. Report back: whether Vibe followed the skill, whether it set TANDEM_ROLE=vibe (or named the reviewer), which reviewer ran (expected: claude), and how the loop ended.
 
