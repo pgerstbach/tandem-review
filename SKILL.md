@@ -20,9 +20,14 @@ FOCUS="What the reviewer should look at" \
 <skill-dir>/scripts/review.sh auto [base-ref]
 ```
 
-- `auto` picks the other agent (Claude → Codex, Codex → Claude). Name
+- `auto` picks the first reviewer in the human's list that is not you
+  (default `claude codex`: Claude → Codex, everyone else → Claude). Name
   `claude` or `codex` to choose; reviewing with your own model works but
-  says so in a warning, and you must tell the human.
+  says so in a warning, and you must tell the human. Do not change the list
+  (`TANDEM_REVIEWERS`, `reviewers=` in `~/.config/tandem-review/settings`)
+  unless the human asked.
+- If you are neither Claude Code nor Codex, `auto` cannot tell who you are
+  (exit 2): set `TANDEM_ROLE=<your name>` or name the reviewer.
 - `base-ref` defaults to `HEAD` = only uncommitted changes. Use `main` (or the
   branch point) when the change spans commits.
 - Test command: `TEST_CMD="npm test"`, or a `test_cmd=npm test` line in
