@@ -77,11 +77,11 @@ clone updates every agent.
 An existing clone elsewhere, linked into both folders as earlier versions of
 this README described, keeps working.
 
-**Optional attribution.** The installer also asks (default no) whether
-pull request descriptions of reviewed changes should end with a line like
+**Optional attribution.** The first time the agent writes a pull request
+description for a reviewed change, it asks whether such descriptions should
+end with a line like
 `Reviewed with [tandem-review](https://github.com/pgerstbach/tandem-review): Codex, 3 rounds`.
-Without the installer, the agent asks you the first time it writes such a
-description. The answer is stored as `attribution=yes` or `attribution=no`
+The answer is stored as `attribution=yes` or `attribution=no`
 in `~/.config/tandem-review/settings`; edit that line to change it. The
 line is added only after a clean review, never to commits or issues.
 
