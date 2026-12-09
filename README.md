@@ -68,7 +68,7 @@ CONCERNS
 ## Install
 
 ```bash
-# Codex and Vibe read ~/.agents/skills directly
+# Codex, Vibe and agy read ~/.agents/skills directly
 git clone https://github.com/pgerstbach/tandem-review ~/.agents/skills/tandem-review
 # Claude Code
 mkdir -p ~/.claude/skills && ln -s ~/.agents/skills/tandem-review ~/.claude/skills/tandem-review
@@ -374,7 +374,9 @@ agy (experimental) was tested with agy 1.5.26 on macOS: fake-CLI tests for
 its call, prompt and JSON handling, real runs of its permission rules, and
 two real review rounds (a normal change, and one with a planted hook and
 prompt injection, which agy reported as a security finding). agy as the
-implementer is not tested; it would set `TANDEM_ROLE=agy`.
+implementer was tested headless (`agy -p` with all permissions, in a
+throwaway repository): it found the skill in `~/.agents/skills`, set
+`TANDEM_ROLE=agy` and ended the loop with Claude's `APPROVE`.
 
 ## Development
 
