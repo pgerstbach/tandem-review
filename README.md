@@ -356,6 +356,10 @@ would set `TANDEM_ROLE=vibe`.
 tests/run-tests.sh     # bash and git; uses shellcheck if installed
 ```
 
+What the suite cannot check (installing by hand, discovery in new sessions,
+real reviewer CLIs) is in `tests/manual/`: prompts to paste into a new agent
+session.
+
 Contributor notes are in `AGENTS.md` (also read by Claude Code through
 `CLAUDE.md`). CI runs the tests on Ubuntu and macOS.
 
