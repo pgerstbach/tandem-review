@@ -287,7 +287,9 @@ is not the implementer itself: with the default, Claude is reviewed by Codex
 and every other agent by Claude. Agents other than Claude Code and Codex are
 not detected: they set `TANDEM_ROLE` or name the target, otherwise `auto`
 exits with 2. Set the order once in
-`~/.config/tandem-review/settings`, e.g. `reviewers=codex claude`. The list is
+`~/.config/tandem-review/settings`, e.g. `reviewers=codex claude`. The
+names are `claude`, `codex`, `vibe` and `agy`; with `reviewers=agy claude`,
+for example, agy reviews Claude and Codex, and Claude reviews agy. The list is
 never read from `.tandem-review`, so a repository cannot choose where your
 code is sent, and a missing reviewer CLI is an error rather than a silent
 switch to the next one. Naming the target (`review.sh codex`) always wins.
