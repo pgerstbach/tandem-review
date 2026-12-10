@@ -376,7 +376,10 @@ two real review rounds (a normal change, and one with a planted hook and
 prompt injection, which agy reported as a security finding). agy as the
 implementer was tested headless (`agy -p` with all permissions, in a
 throwaway repository): it found the skill in `~/.agents/skills`, set
-`TANDEM_ROLE=agy` and ended the loop with Claude's `APPROVE`.
+`TANDEM_ROLE=agy` and ended the loop with Claude's `APPROVE`. The manual
+test (`tests/manual/agy.md`) passed with agy 1.5.27, and its interactive
+implementer step with 1.5.28 (three rounds, `PREV_RESPONSE` passed on,
+ending with `APPROVE`).
 
 ## Development
 
