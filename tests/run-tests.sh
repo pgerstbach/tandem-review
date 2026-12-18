@@ -57,7 +57,7 @@ export FAKE_DIR="$T"
 # A private HOME, so a reviewers= line in the real settings changes nothing.
 export HOME="$T/home"; mkdir -p "$HOME"
 export TANDEM_CLAUDE_CMD="$FAKE" TANDEM_CODEX_CMD="$FAKE" TANDEM_ROLE=codex TANDEM_LOG_DIR="$T/log"
-unset TANDEM_REVIEWERS SUMMARY FOCUS TEST_CMD ROUND PREV_RESPONSE HUMAN_ANSWERS TANDEM_MODE DOCS TESTS_RUN TANDEM_ALLOW_MAX_EFFORT TANDEM_MAX_ROUNDS TANDEM_CLAUDE_ARGS TANDEM_CODEX_ARGS FAKE_SLEEP FAKE_TOUCH FAKE_RC FAKE_CHILD FAKE_IGNORE_TERM FAKE_STDERR FAKE_TOUCH_EARLY
+unset FAKE_AGY FAKE_AGY_FILE TANDEM_REVIEWERS SUMMARY FOCUS TEST_CMD ROUND PREV_RESPONSE HUMAN_ANSWERS TANDEM_MODE DOCS TESTS_RUN TANDEM_ALLOW_MAX_EFFORT TANDEM_MAX_ROUNDS TANDEM_CLAUDE_ARGS TANDEM_CODEX_ARGS FAKE_SLEEP FAKE_TOUCH FAKE_RC FAKE_CHILD FAKE_IGNORE_TERM FAKE_STDERR FAKE_TOUCH_EARLY
 
 # run <target> [base] — runs review.sh; sets RC and ERR.
 run() {
@@ -562,6 +562,80 @@ case "$ERR" in *"-r1-claude."*) ok "vibe as implementer gets claude by default" 
 if [ ! -e /usr/bin/vibe ] && [ ! -e /bin/vibe ]; then
     PATH="/usr/bin:/bin" run vibe; expect_rc "vibe missing -> 2" 2
     case "$ERR" in *"Mistral Vibe CLI"*) ok "install hint for vibe" ;; *) fail "install hint for vibe" "$ERR" ;; esac
+fi
+
+echo "agy reviewer"
+if perl -MJSON::PP -e 1 2>/dev/null; then
+# A fake `agy` records its arguments, its working directory and the decoded
+# prompt, and answers with a stream-json result event (FAKE_AGY: ok, error,
+# denied).
+cat > "$FAKEBIN/agy" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$FAKE_DIR/agy-args.txt"
+pwd -P > "$FAKE_DIR/agy-cwd.txt"; ls -A > "$FAKE_DIR/agy-cwd-ls.txt"
+perl -MJSON::PP -ne 'binmode STDOUT, ":utf8"; print JSON::PP->new->utf8->decode($_)->{message}{content}' > "$FAKE_DIR/agy-prompt.txt"
+printf '{"event":"init","init":{"tools":["read_file"]}}\n'
+case "${FAKE_AGY:-ok}" in
+    ok)     printf '{"event":"result","result":{"status":"SUCCESS","response":"## Verdict\\nAPPROVE\\n\\n## Reason\\nGr\\u00fc\\u00dfe\\n"}}\n' ;;
+    error)  printf '{"event":"result","result":{"status":"ERROR","error":"quota exhausted"}}\n' ;;
+    denied) printf '{"event":"result","result":{"status":"SUCCESS","response":"","denied_actions":[{"action":"read_file"}]}}\n' ;;
+    file)   cat "$FAKE_AGY_FILE" ;;
+esac
+EOF
+chmod +x "$FAKEBIN/agy"
+run_agy() { PATH="$FAKEBIN:$PATH" run agy; }
+AP="$T/agy-prompt.txt"
+new_repo
+REPO_ABS=$(pwd -P)
+run_agy; expect_rc "agy returns its verdict" 0
+case "$ERR" in *"-r1-agy."*) ok "recorded as an agy round" ;; *) fail "recorded as an agy round" "$ERR" ;; esac
+expect_in "agy response decoded" "$T/out" 'Grüße'
+expect_in "agy reads the prompt as stream-json" "$T/agy-args.txt" 'stream-json'
+expect_in "agy in accept-edits mode" "$T/agy-args.txt" 'accept-edits'
+expect_in "agy without slash commands" "$T/agy-args.txt" '--disable-slash-commands'
+expect_in "agy may read the repository" "$T/agy-args.txt" "\"allow\":[\"read_file($REPO_ABS)\"]"
+expect_in "agy commands, writes, URLs and MCP denied" "$T/agy-args.txt" '"deny":["command(*)","write_file(*)","read_url(*)","execute_url(*)","mcp(*)"]'
+if [ "$(cat "$T/agy-cwd.txt")" != "$REPO_ABS" ] && [ ! -s "$T/agy-cwd-ls.txt" ]; then
+    ok "agy starts in an empty directory, not the repository"; else fail "agy starts in an empty directory, not the repository" "$(cat "$T/agy-cwd.txt")"; fi
+expect_in "agy prompt has the prefixed diff" "$AP" '| +changed'
+expect_in "agy told it cannot run commands" "$AP" 'You cannot run commands.'
+expect_in "agy told where the repository is" "$AP" "It is at \`$REPO_ABS\`"
+SUMMARY='Fügt sub() hinzu' run_agy; expect_in "non-ASCII prompt passes through" "$AP" 'Fügt sub() hinzu'
+TEST_CMD="printf agy-test-result" run_agy
+expect_in "agy test run by the script" "$AP" '| agy-test-result'
+ALOG=$(dirname "$(printf '%s\n' "$ERR" | sed -n 's/.*response=//p' | tail -n1)")
+if [ -f "$ALOG/agy.jsonl" ] && [ -f "$ALOG/test.log" ]; then ok "agy stream and test output recorded"; else fail "agy stream and test output recorded"; fi
+FAKE_AGY=error run_agy; expect_rc "agy error -> 8" 8
+case "$ERR" in *"quota exhausted"*) ok "agy error shown" ;; *) fail "agy error shown" "$ERR" ;; esac
+FAKE_AGY=denied run_agy; expect_rc "agy denied with no response -> 8" 8
+case "$ERR" in *"agy denied: read_file"*) ok "agy denied action shown" ;; *) fail "agy denied action shown" "$ERR" ;; esac
+printf '{"event":"result","result":{"status":"SUCCESS","response":"## Verdict\\nAPPROVE\\n"}}\n{"event":"result","result":{"status":"ERROR","error":"later failure"}}\n' > "$T/agy-two-results"
+FAKE_AGY=file FAKE_AGY_FILE="$T/agy-two-results" run_agy; expect_rc "a later agy error wins over an earlier result -> 8" 8
+printf '{"event":"result","result":{"status":"SUCCESS","response":"## Verdict\\nAPPROVE\\n"}}\n{"event":"result","res\n' > "$T/agy-truncated"
+FAKE_AGY=file FAKE_AGY_FILE="$T/agy-truncated" run_agy; expect_rc "a truncated agy stream fails -> 8" 8
+printf '{"event":"result","result":{"status":"SUCCESS","response":"## Verdict\\nAPPROVE\\n"}}\n[1]\n' > "$T/agy-array"
+FAKE_AGY=file FAKE_AGY_FILE="$T/agy-array" run_agy; expect_rc "a non-object agy event fails -> 8" 8
+printf 'bad \377 byte, then F\303\274r\n' > bin.txt
+run_agy; expect_in "valid UTF-8 kept next to an invalid byte" "$AP" 'then Für'
+rm -f bin.txt
+mkdir -p "$REPO/tmp"
+TMPDIR="$REPO/tmp" run_agy; expect_rc "agy refused with TMPDIR inside the repository -> 1" 1
+TMPDIR="$REPO/tmp" GIT_CEILING_DIRECTORIES="$REPO_ABS" run_agy; expect_rc "agy refused inside the repository despite a git ceiling -> 1" 1
+mkdir -p "$T/other/tmp" && git init -q "$T/other"
+TMPDIR="$T/other/tmp" GIT_CEILING_DIRECTORIES="$(cd "$T/other" && pwd -P)" run_agy; expect_rc "agy refused inside another work tree hidden by a git ceiling -> 1" 1
+NL_TREE="$T/nl"$'\n'
+mkdir -p "$NL_TREE/tmp" && git init -q "$NL_TREE"
+TMPDIR="$NL_TREE/tmp" run_agy; expect_rc "agy refused inside a work tree whose name ends in a newline -> 1" 1
+case "$ERR" in *"inside a git work tree"*) ok "TMPDIR inside a work tree explained" ;; *) fail "TMPDIR inside a work tree explained" "$ERR" ;; esac
+rm -rf "$REPO/tmp"
+TANDEM_ROLE=claude TANDEM_REVIEWERS="agy codex" PATH="$FAKEBIN:$PATH" run auto
+case "$ERR" in *"-r1-agy."*) ok "agy chosen from TANDEM_REVIEWERS" ;; *) fail "agy chosen from TANDEM_REVIEWERS" "$ERR" ;; esac
+if [ ! -e /usr/bin/agy ] && [ ! -e /bin/agy ]; then
+    PATH="/usr/bin:/bin" run agy; expect_rc "agy missing -> 2" 2
+    case "$ERR" in *"Antigravity CLI"*) ok "install hint for agy" ;; *) fail "install hint for agy" "$ERR" ;; esac
+fi
+else
+    echo "  (skipped: no perl with JSON::PP)"
 fi
 
 echo "installer"

@@ -2,10 +2,10 @@
 # review.sh — have another coding agent review the current working tree
 #
 # Usage:
-#   scripts/review.sh <claude|codex|vibe|auto> [base-ref]
+#   scripts/review.sh <claude|codex|vibe|agy|auto> [base-ref]
 #
-#   target    claude | codex | vibe | auto   (auto = the first reviewer in
-#             TANDEM_REVIEWERS that is not you)
+#   target    claude | codex | vibe | agy | auto   (auto = the first
+#             reviewer in TANDEM_REVIEWERS that is not you)
 #   base-ref  what to diff against (default: HEAD, i.e. only uncommitted
 #             changes). Use e.g. `main` to review everything since the
 #             branch point, committed or not.
@@ -21,8 +21,9 @@
 #   SUMMARY             what the change does and why (written by the implementer)
 #   FOCUS               what the reviewer should look at in particular
 #   TEST_CMD            test command the reviewer may run (default: `test_cmd=`
-#                       line in .tandem-review at the repo root). For vibe the
-#                       script runs it and puts the result in the prompt
+#                       line in .tandem-review at the repo root). For vibe and
+#                       agy the script runs it and puts the result in the
+#                       prompt
 #   TANDEM_CODEX_READ   extra directories a Codex reviewer may read, colon-
 #                       separated (also `codex_read=<dir>` lines in .tandem-review,
 #                       one per line, `~/` allowed) — e.g. ~/.nvm for node
@@ -47,8 +48,8 @@
 #   TANDEM_MAX_ROUNDS   round limit shown to the reviewer (default 3, design 2)
 #   TANDEM_TIMEOUT      seconds before the reviewer and all its child processes
 #                       are killed, and separately the test command for vibe
-#                       (default 1200, 0 = none; needs perl, without perl
-#                       there is no limit and a warning)
+#                       and agy (default 1200, 0 = none; needs perl, without
+#                       perl there is no limit and a warning)
 #   TANDEM_ROLE         your own role (claude, codex or any other agent's name)
 #                       if auto-detection fails
 #   TANDEM_REVIEWERS    reviewers for auto in order of preference, separated
@@ -67,9 +68,9 @@
 #                       those; sandbox/permission options are refused for
 #                       codex), or appended to TANDEM_*_CMD. Whitespace-split.
 #                       An effort above high (xhigh, max, ultra) is refused
-#                       unless TANDEM_ALLOW_MAX_EFFORT=1. Vibe has no _CMD or
-#                       _ARGS: its invocation carries the only restrictions
-#                       it has.
+#                       unless TANDEM_ALLOW_MAX_EFFORT=1. Vibe and agy have no
+#                       _CMD or _ARGS: their invocations carry the only
+#                       restrictions they have. agy needs perl.
 #
 # Output: the review on stdout; one status line on stderr:
 #   tandem-review: verdict=<V> questions=<n> changed=<yes|no|unknown> response=<path>
@@ -106,8 +107,8 @@ usage() {
 TARGET="${1:-}"
 BASE="${2:-HEAD}"
 [ -n "$TARGET" ] || usage
-case "$TARGET" in claude|codex|vibe|auto) ;; -h|--help) usage ;; *)
-    echo "Error: unknown target '$TARGET' (use claude, codex, vibe or auto)" >&2; exit 1 ;;
+case "$TARGET" in claude|codex|vibe|agy|auto) ;; -h|--help) usage ;; *)
+    echo "Error: unknown target '$TARGET' (use claude, codex, vibe, agy or auto)" >&2; exit 1 ;;
 esac
 
 SKILL_DIR=$(cd "$(dirname "$0")/.." && pwd)
@@ -165,6 +166,7 @@ cmd_for() {
         claude) echo "${TANDEM_CLAUDE_CMD:-claude}" ;;
         codex)  echo "${TANDEM_CODEX_CMD:-codex}" ;;
         vibe)   echo vibe ;;
+        agy)    echo agy ;;
     esac
 }
 
@@ -193,8 +195,8 @@ if [ "$TARGET" = "auto" ]; then
     TARGET=
     for r in ${reviewers[@]+"${reviewers[@]}"}; do
         [ -n "$r" ] || continue
-        case "$r" in claude|codex|vibe) ;; *)
-            echo "Error: unknown reviewer '$r' in TANDEM_REVIEWERS or reviewers= (use claude, codex or vibe)." >&2
+        case "$r" in claude|codex|vibe|agy) ;; *)
+            echo "Error: unknown reviewer '$r' in TANDEM_REVIEWERS or reviewers= (use claude, codex, vibe or agy)." >&2
             exit 1 ;;
         esac
         [ -n "$TARGET" ] || [ "$r" = "$ROLE" ] || TARGET=$r
@@ -211,7 +213,13 @@ if ! installed "$TARGET"; then
         codex)  echo "The Codex app is not enough; install the CLI (brew install --cask codex or npm install -g @openai/codex) and check codex login status." >&2 ;;
         claude) echo "The Claude app is not enough; install the Claude Code CLI (curl -fsSL https://claude.ai/install.sh | bash) and run claude once to log in." >&2 ;;
         vibe)   echo "Install the Mistral Vibe CLI and sign in: https://docs.mistral.ai/vibe/code/cli/install-setup" >&2 ;;
+        agy)    echo "Install the Antigravity CLI (agy) and sign in: https://antigravity.google/docs/cli/reference" >&2 ;;
     esac
+    exit 2
+fi
+# agy takes the prompt on stdin only as JSON and answers in JSON.
+if [ "$TARGET" = agy ] && ! perl -MJSON::PP -e 1 >/dev/null 2>&1; then
+    echo "Error: the agy reviewer needs perl with JSON::PP." >&2
     exit 2
 fi
 if [ "$TARGET" = "$ROLE" ]; then
@@ -324,17 +332,23 @@ else
 - Test command: $TEST_LINE"
 fi
 
-# Vibe's shell allowlist matches prefixes, not exact commands, so the Vibe
-# reviewer gets no shell: the diff goes into the prompt, and the script runs
-# the test command itself (see dispatch). Every line is prefixed so that the
-# content cannot close the fence.
-if [ "$TARGET" = vibe ]; then
+# Vibe's and agy's shell allowlists match prefixes, not exact commands, so
+# these reviewers get no shell: the diff goes into the prompt, and the script
+# runs the test command itself (see dispatch). Every line is prefixed so that
+# the content cannot close the fence.
+NO_SHELL=no
+case "$TARGET" in vibe|agy) NO_SHELL=yes ;; esac
+if [ "$NO_SHELL" = yes ]; then
     vibe_test="$TEST_LINE"
     [ -n "$TEST_CMD" ] && vibe_test="run by the review script; the command and its result are below"
     DIFF_CONTEXT="- You cannot run commands. This overrides every instruction above to run
   \`git diff\` or a test command: what you need is in this prompt. Read
   files as needed.
 - Test command: $vibe_test"
+    # agy starts outside the repository (see dispatch).
+    [ "$TARGET" = agy ] && DIFF_CONTEXT="$DIFF_CONTEXT
+- You were started outside the repository. It is at \`$TOP_ABS\`: read its
+  files by absolute path. Reading anything outside it ends your turn."
     if [ "$HAS_DIFF" = no ]; then
         DIFF_CONTEXT="- No code change: review the documents below and the existing code.
 $DIFF_CONTEXT"
@@ -465,7 +479,7 @@ run_bounded() {
 
 # Warn here, not in run_bounded: its stderr goes to the CLI log.
 if [ "$TANDEM_TIMEOUT" != "0" ] && ! command -v perl >/dev/null 2>&1; then
-    echo "Warning: perl not found — running the reviewer and any Vibe test without a time limit (TANDEM_TIMEOUT ignored)." >&2
+    echo "Warning: perl not found — running the reviewer and any Vibe or agy test without a time limit (TANDEM_TIMEOUT ignored)." >&2
 fi
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/tandem-run.XXXXXX")
@@ -477,9 +491,9 @@ RESP="$WORK/response.md"
 CLI_LOG="$WORK/cli.log"
 : > "$RESP"
 
-# For Vibe the script runs the test command, outside the reviewer, with the
-# same time limit.
-if [ "$TARGET" = vibe ] && [ -n "$TEST_CMD" ]; then
+# For Vibe and agy the script runs the test command, outside the reviewer,
+# with the same time limit.
+if [ "$NO_SHELL" = yes ] && [ -n "$TEST_CMD" ]; then
     test_rc=0
     run_bounded "$TANDEM_TIMEOUT" bash -c "$TEST_CMD" > "$WORK/test.log" 2>&1 < /dev/null || test_rc=$?
     PROMPT="$PROMPT
@@ -511,7 +525,7 @@ extra=()
 case "$TARGET" in
     claude) extra_args="${TANDEM_CLAUDE_ARGS:-}" ;;
     codex)  extra_args="${TANDEM_CODEX_ARGS:-}" ;;
-    vibe)   extra_args="" ;;
+    vibe|agy) extra_args="" ;;
 esac
 read -r -a extra <<< "${extra_args//$'\n'/ }"
 
@@ -676,6 +690,67 @@ case "$TARGET" in
             VIBE_ENABLE_SUBAGENTS=false VIBE_OUTSIDE_WORKDIR=deny \
             vibe -p --agent accept-edits --enabled-tools read_file \
             > "$RESP" 2> "$CLI_LOG" || rc=$?
+        ;;
+    agy)
+        # agy runs the hooks, MCP servers and plugins in its workspace's
+        # .agents/, even in an untrusted folder (checked with agy 1.5.26).
+        # So it starts in an empty directory and reads the repository only
+        # through an allow rule. Deny rules take every command, write, URL
+        # and MCP call. A read elsewhere needs an approval that print mode
+        # cannot get: it is denied and the turn ends without a response.
+        # accept-edits, because the default auto mode reads anywhere. This
+        # is agy's own approval layer, not an OS sandbox, and it reads the
+        # user's agy config. The prompt goes in as JSON on stdin (text
+        # print mode takes it only as an argument); the response comes out
+        # in the stream's result event.
+        mkdir "$WORK/agy-cwd"
+        # Walk up instead of asking git, which GIT_CEILING_DIRECTORIES and
+        # the like can blind.
+        # The sentinel and ${d%/*} keep trailing newlines in names.
+        agy_cwd=$(cd "$WORK/agy-cwd" && pwd -P && echo x) agy_cwd=${agy_cwd%?x}
+        d=$agy_cwd in_tree=no
+        while [ -n "$d" ]; do
+            d=${d%/*}
+            [ -e "${d:-/}/.git" ] && in_tree=yes
+        done
+        if [ "$in_tree" = yes ]; then
+            echo "Error: the temp directory ($WORK) is inside a git work tree, where agy would load that tree's .agents/ config. Set TMPDIR to a directory outside any repository." >&2
+            exit 1
+        fi
+        agy_settings=$(perl -MJSON::PP -e '
+            print JSON::PP->new->canonical->encode({permissions => {
+                allow => ["read_file($ARGV[0])"],
+                deny  => [map { "$_(*)" } qw(command write_file read_url execute_url mcp)]}})' "$TOP_ABS")
+        # Invalid UTF-8 (e.g. in a diff) becomes U+FFFD instead of
+        # turning the whole prompt into bytes.
+        printf '%s\n' "$PROMPT" | perl -MJSON::PP -MEncode -e '
+            local $/; my $s = Encode::decode("UTF-8", <STDIN>);
+            print JSON::PP->new->utf8->encode({event => "user", message => {content => $s}}), "\n"' |
+            (cd "$agy_cwd" && run_bounded "$TANDEM_TIMEOUT" agy \
+                --settings "$agy_settings" --mode accept-edits \
+                --disable-slash-commands \
+                --input-format stream-json --output-format stream-json) \
+            > "$WORK/agy.jsonl" 2> "$CLI_LOG" || rc=$?
+        if [ "$rc" -eq 0 ]; then
+            # Only the last result event counts; a malformed line fails.
+            perl -MJSON::PP -ne '
+                next unless /\S/;
+                my $e = eval { JSON::PP->new->utf8->decode($_) };
+                if (ref $e ne "HASH") { $bad = 1; next }
+                next unless ($e->{event} // "") eq "result";
+                if (ref $e->{result} ne "HASH") { $bad = 1; next }
+                $r = $e->{result};
+                END {
+                    if ($bad) { print STDERR "agy: malformed output\n"; exit 1 }
+                    $r //= {};
+                    print STDERR "agy denied: $_->{action}\n" for @{$r->{denied_actions} // []};
+                    if (($r->{status} // "") eq "SUCCESS" && length($r->{response} // "")) {
+                        binmode STDOUT, ":utf8"; print $r->{response}, "\n"; exit 0;
+                    }
+                    print STDERR "agy: status ", $r->{status} // "none", ": ", $r->{error} // "no response", "\n";
+                    exit 1;
+                }' "$WORK/agy.jsonl" > "$RESP" 2>> "$CLI_LOG" || rc=$?
+        fi
         ;;
 esac
 DURATION=$((SECONDS - STARTED))
@@ -847,7 +922,9 @@ record_round() {
     mkdir -p "$log_dir" &&
     run_log=$(mktemp -d "$log_dir/$(date +%Y%m%dT%H%M%S)-r$ROUND-$TARGET.XXXXXX") &&
     cp "$RESP" "$CLI_LOG" "$WORK/prompt.md" "$WORK/review.diff" "$WORK/meta" "$run_log/" || return 1
-    if [ -f "$WORK/test.log" ]; then cp "$WORK/test.log" "$run_log/" || return 1; fi
+    for f in test.log agy.jsonl; do
+        if [ -f "$WORK/$f" ]; then cp "$WORK/$f" "$run_log/" || return 1; fi
+    done
     SAVED="$run_log/response.md"
 }
 
