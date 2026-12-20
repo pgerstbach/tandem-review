@@ -111,6 +111,15 @@ Ask your agent for a review by the other agent — "let Codex review this",
 "have Claude check your changes". The skill (`SKILL.md`) does the rest:
 rounds, triage, escalation, and a final summary.
 
+**Optional contributor feedback.** At the start of your first interactive
+review, the skill asks whether to offer to report problems with tandem-review.
+It saves your choice as `contributor=yes` or `contributor=no` in
+`~/.config/tandem-review/settings`. Edit that line to change your choice.
+When enabled, the skill can suggest an issue once per review for any concrete
+problem the tandem-review maintainers could investigate, including problems
+you worked around. It shows the full draft and asks for approval before
+posting to [the tandem-review repository](https://github.com/pgerstbach/tandem-review/issues).
+
 Tell the reviewer how to run your tests, once per project:
 
 ```bash
