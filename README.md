@@ -111,9 +111,10 @@ Ask your agent for a review by the other agent — "let Codex review this",
 "have Claude check your changes". The skill (`SKILL.md`) does the rest:
 rounds, triage, escalation, and a final summary.
 
-**Optional contributor feedback.** At the start of your first interactive
-review, the skill asks whether to offer to report problems with tandem-review.
-It saves your choice as `contributor=yes` or `contributor=no` in
+**Optional contributor feedback.** If you haven’t set a contributor
+preference yet, the skill asks at the start of your next interactive review,
+including after an update, whether to offer to report problems with
+tandem-review. It saves your choice as `contributor=yes` or `contributor=no` in
 `~/.config/tandem-review/settings`. Edit that line to change your choice.
 When enabled, the skill can suggest an issue once per review for any concrete
 problem the tandem-review maintainers could investigate, including problems
