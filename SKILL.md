@@ -13,6 +13,32 @@ the review is clean — without bothering the human unless it is needed.
 
 Nothing has to be committed. The script reviews the working tree as it is.
 
+## Contributor feedback (opt-in)
+
+At the start of an interactive review, before the first round, read
+`contributor=` in `~/.config/tandem-review/settings`. If it is missing, ask
+once whether to offer to report problems with tandem-review as GitHub
+issues. Record the answer as `contributor=yes` or `contributor=no`,
+preserving other settings. Create the directory if needed. If you cannot
+write the file, show the human how to save their choice. Skip contributor
+feedback for unattended runs or if the human skips the question.
+
+With `contributor=yes`, offer an issue once per review if you encounter a
+concrete problem with tandem-review that its maintainers could investigate
+or fix. This can happen during setup, during the review, or after a review
+that succeeded or needed a workaround. For example, the review loop might
+keep surfacing new edge cases in the same area, an unsupported harness
+might prevent a review, or a diagnostic might be misleading. Ordinary
+findings or disagreements about the project under review do not qualify.
+With `contributor=no`, skip the offer.
+
+Show the exact title and body for an issue in `pgerstbach/tandem-review`.
+Describe what was expected, what happened, and the relevant conditions or
+steps to reproduce it. Mark suspected causes as hypotheses. Omit private
+project details, local paths, diffs and full logs. Ask for explicit approval
+before publishing that exact draft. Show any revised draft and ask again.
+If you cannot publish, leave the draft in chat for the human to copy.
+
 ## Running one round
 
 ```bash

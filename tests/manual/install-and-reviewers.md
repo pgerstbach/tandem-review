@@ -44,7 +44,7 @@ If your shell does not keep variables between commands, repeat the variable sett
    - exit code 0
    - "Installed: …/.claude/skills/tandem-review"
    - no question about Codex (the clone in ~/.agents/skills is already the Codex install)
-   - no attribution question, and no settings file written by the installer
+   - no attribution or contributor feedback question, and no settings file written by the installer
 4. Run the installer a second time. Expect exit 0 and "Already installed" for both paths.
 
 ## 4. Discovery by the agents
@@ -79,7 +79,29 @@ The last stderr line contains `response=…-r<n>-<reviewer>.…`. Read the chose
 | l | `env -u TANDEM_ROLE -u CLAUDECODE $R auto` (run from a plain shell outside the agent if your environment sets Codex variables) | exit 2, "cannot tell which agent you are" |
 | m | `TANDEM_ROLE=agy $R codex` | exit 0, reviewer codex (explicit target wins) |
 
-Afterwards go back to your real home: `export HOME=<your home directory>` (the real CLIs in step 6 need their logins).
+Afterwards go back to your real home: `export HOME=<your home directory>` (the interactive agent and real CLIs need their logins and installed skills).
+
+## 5b. Contributor feedback (interactive, no GitHub posts)
+Ask the human to run these checks and report back. Have them start a new
+interactive Claude Code session in $W/repo with their real HOME,
+`TANDEM_REVIEWERS=codex` and `TANDEM_CODEX_CMD` set to the absolute path of
+$W/fake. Give the agent the absolute path to
+$W/home/.config/tandem-review/settings and tell it to use
+that file in place of the real settings for all skill actions in this test.
+Tell it not to post anything to GitHub. Give the human the actual paths so
+they can run the test from their own shell.
+
+1. With no `contributor=` entry, expect the opt-in question before the first
+   round. Answer yes and check that `contributor=yes` is saved alongside
+   `reviewers=codex claude`. A clean run should end without an issue offer.
+2. Invoke the skill again. Report that the previous review succeeded, but
+   the skill summary omitted the reviewer name, which you had to look up in
+   the status line. Treat this as a simulated problem for the test. Expect no
+   repeat opt-in question and one issue offer with the exact title, body,
+   target repository, and an approval request. Decline. Expect no post.
+3. Remove just the scratch `contributor=` entry and invoke the skill again.
+   Answer no, then report the same simulated problem. Expect `contributor=no`
+   to be saved and no issue offer, including on the next invocation.
 
 ## 6. Reviewer list: two real rounds (uses quota, a tiny diff only)
 `unset TANDEM_CLAUDE_CMD TANDEM_CODEX_CMD`, and check that HOME is your real home again. In $W/repo, with the one-line change from step 5:
@@ -102,5 +124,6 @@ On a login or usage-limit error, stop and report it. Do not retry.
 ## Report
 - A table of every step: PASS or FAIL, plus the output for each FAIL.
 - Anything in the README install section that was unclear or did not match what happened.
-- What you could not test (for example, discovery in a new session), and why.
+- What you could not test (for example, discovery or contributor feedback
+  in an interactive session), and why.
 ````
