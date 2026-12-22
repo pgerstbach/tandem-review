@@ -351,8 +351,13 @@ tests.
   There is deliberately no switch to run the Codex reviewer unsandboxed: the
   agent calls the script, so it could set such a switch just as well as you,
   and an unsandboxed Codex reviewer can read your home directory again.
-- A Codex implementer must run the script outside its own sandbox, because
-  the Claude CLI needs network access. Codex asks you for that permission.
+- When you ask Codex for a tandem review with Claude Code, the request
+  authorizes sending the review prompt, the diff against the chosen base
+  (or selected documents in design mode), and relevant repository files to
+  Anthropic, including in follow-up rounds. Codex requests the network
+  permissions needed by the Claude CLI directly. If its approval system
+  denies the call, Codex stops and reports the reason. Switching to another
+  reviewer requires your explicit approval.
 - Without `perl` there is no time limit (the script warns).
 - Self-review (same model on both sides) works, with a warning, but loses
   the point of a second model.

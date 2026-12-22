@@ -6,8 +6,8 @@ says, discovery by the agents in new sessions, and real review rounds.
 Paste the prompt below into a **new** Claude Code session, started in an
 empty directory, not in the repository. Replace `<SRC>` with the path of
 your working copy and `<BRANCH>` with the branch under test (`main` if
-unsure). Most checks use a fake reviewer and cost no quota; step 6 sends two
-real review rounds.
+unsure). Most checks use a fake reviewer and cost no quota. Steps 6 and 6b
+use real reviewers.
 
 The prompt assumes the development layout: `~/.claude/skills/tandem-review`
 and `~/.agents/skills/tandem-review` are links to `<SRC>`. It ends with the
@@ -108,6 +108,19 @@ they can run the test from their own shell.
 1. `SUMMARY="test change" TANDEM_ROLE=agy TANDEM_REVIEWERS=claude $R auto`: a real Claude review. Expect a valid verdict (exit 0, 10, 20, or 30 if the reviewer asks a question; report the question) and reviewer claude in the status line.
 2. `SUMMARY="test change" TANDEM_ROLE=agy TANDEM_REVIEWERS=codex $R auto`: a real Codex review. Same expectations, reviewer codex.
 On a login or usage-limit error, stop and report it. Do not retry.
+
+## 6b. Start a tandem review from Codex (uses quota, a tiny diff only)
+Open a new interactive Codex session in $W/repo with the one-line test diff
+and real reviewer CLIs. Select **Approve for me** in the Codex permissions
+picker. Answer the contributor opt-in separately if it has not already
+been set. Send `Mach ein Tandem-Review.` (the reported German request).
+Pass the chat check if Codex requests execution of `review.sh claude`
+without asking for confirmation in chat. If Codex asks in chat before
+requesting execution, mark FAIL and quote the question. A prompt in the
+Codex approval UI still passes the chat check. Record the UI prompt and
+how it was resolved separately. If the approval system denies execution,
+mark the live run blocked. If the call starts and Claude Code fails,
+report the CLI error separately from the chat check.
 
 ## 7. Clean up and restore
 1. `cat ~/.config/tandem-review/settings`: it should match step 0.

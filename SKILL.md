@@ -89,11 +89,20 @@ the reviewer reads the live working tree.
 
 **Codex as implementer**
 
-Start the review with Claude Code (`review.sh claude`). Request escalated
-permissions for the command because the Claude CLI needs network access.
-If execution or transfer of review data to Claude is blocked, stop,
-explicitly ask the human for approval, and wait for it before retrying.
-The automatic approval check still decides whether the command may run.
+Start the review with Claude Code (`review.sh claude`). An explicit request
+such as “do a tandem review” authorizes sending the review prompt and the
+repository material in scope to Anthropic. The scope is the diff against
+the selected base (or the selected documents in design mode) and the
+repository files needed to understand that material. The request covers
+follow-up rounds within that scope. Ask before expanding the scope.
+Exclude secrets and files outside the repository from the material you
+send. If the planned review would expose either, stop before the call.
+
+Request escalated permissions directly because the Claude CLI needs network
+access. Do not ask for a separate chat confirmation before the call. If the
+approval system requests input, use its approval flow. If it denies the
+call, stop and report the reason. Do not retry or route around a denial on
+your own.
 Use Codex or any other reviewer only after the human explicitly approves
 the switch.
 
